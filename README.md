@@ -1,126 +1,111 @@
-# yarimochi
+<p align="center">
+  <img src="assets/logo/icon.svg" width="128" height="128" alt="yarimochi: a spear pointing at a grid of fragments">
+</p>
 
-yarimochi(槍持ち)は、LanceDB / Lance のテーブルを「見る・診断する・手入れする」ためのツールです。
-データの中身ではなく、ディスク上の構造(マニフェスト、フラグメント、ファイルレイアウト、エンコーディング、インデックス)を相手にします。
+<h1 align="center">yarimochi</h1>
 
-名前は、主人の槍を預かり、持ち運びと手入れを担った従者「槍持ち」に由来します。Lance は槍です。
+<p align="center">
+  <strong>See how a Lance table really sits on disk.<br>Manifests, fragments, data files, pages and indices, drawn from the bytes themselves.</strong>
+</p>
 
-## いまの状態
+<p align="center">
+  <img src="https://img.shields.io/badge/rust-1.100-dea584" alt="Rust 1.100">
+  <img src="https://img.shields.io/badge/lance-15.0.0-ff5a36" alt="lance 15.0.0">
+  <img src="https://img.shields.io/badge/mode-read--only-7fd6ae" alt="read-only">
+  <img src="https://img.shields.io/badge/status-v0.1%20in%20progress-8b939e" alt="status: v0.1 in progress">
+</p>
 
-初版(v0.1)は読み取り専用のビューアを目指しています。いまは、テーブル全体の地図を入口にして、フラグメント、データファイル、カラムへ降りていく画面がブラウザで動きます。
+<p align="center">
+  English | <a href="README.ja.md">日本語</a>
+</p>
 
-| 項目 | 状態 |
+---
+
+yarimochi is a read-only viewer for [Lance](https://lance.org) / [LanceDB](https://lancedb.com) tables. It does not show your data; it shows how the data is stored: which versions exist, which fragments and files each version points to, how each column is split into pages and encoded, and which fragments each index covers. A small Rust server reads the table with the lance crates and serves a web UI to your browser.
+
+<p align="center">
+  <img src="assets/screenshots/map.png" width="800" alt="The table map: the manifest on top, one row per fragment, one cell per column with its encoding and size, purple bands for index coverage and an unindexed fragment framed in vermilion">
+</p>
+
+## Why
+
+LanceDB OSS is embedded: a table is just a directory. That makes it easy to use and hard to see. When a table grows slow or large, the answers are in the files, and they are not easy to read.
+
+- **One map of the table** — fragments as rows, columns as cells, data files as frames, index coverage as bands. Click any box to go down into it.
+- **Down to the bytes** — the footer, the offset tables, the column metadata, and each page with its buffers, chunks and encodings (mini-block, full-zip, constant; bitpacking, FSST, dictionary, rle, …).
+- **Across versions** — pick a version and the same place is shown as it was; switch on the diff to see which files that commit added.
+- **Hands off your data** — it never writes to the dataset, and the server listens on `127.0.0.1` only.
+
+```mermaid
+flowchart LR
+  B["🌐 browser"] -->|"HTTP · JSON"| S
+  subgraph Y["yarimochi"]
+    S["server · axum"]
+    C["inspect layer · yarimochi-core"]
+    S --> C
+  end
+  C -->|"lance 15.0.0"| D
+  subgraph D["table.lance/"]
+    V["_versions/ · manifests"]
+    F["data/ · .lance files"]
+    X["_deletions/"]
+    I["_indices/"]
+  end
+```
+
+## Screens
+
+The URL is the place, so every view can be linked. Lance's own terms are used as they are: manifest, fragment, data file, page, buffer, chunk.
+
+<p align="center">
+  <img src="assets/screenshots/column.png" width="800" alt="A column: each page drawn as boxes inside boxes, miniblock meta, miniblock data with chunk 0 opened into header, rep, def and values, the dictionary and the repetition index">
+</p>
+
+<p align="center">
+  <img src="assets/screenshots/data-file.png" width="800" alt="A data file: the byte map with data pages and the tail, the 40-byte footer and the offset tables">
+</p>
+
+| Screen | What it shows |
 | --- | --- |
-| 設計書 | `docs/design.md` にあります |
-| 画面モック | 5 画面。`just mock` で開けます |
-| ブラウザの画面 | テーブルの地図(構造、変更、容量の 3 つの見方)、フラグメント、データファイル、カラムの画面が動きます。`just serve`。構成は下の「画面の構成」 |
-| ストレージ走査 | `yarimochi storage <PATH>` で動きます |
-| サンプルデータ | Docker で生成できます(下の「Docker でサンプルの LanceDB を作る」) |
-| lance API の確認記録 | `docs/api-notes.md` |
-| インデックス、クエリの画面 | 未着手 |
+| Map | The manifest, the schema, every fragment and data file, the encoding and size of each column per file, index coverage. With the diff on, the files the chosen version added. |
+| Storage | Every file in the directory as a treemap; files the latest version no longer references are marked. |
+| Fragments | Data files, the deletion file, physical, deleted and live rows, the indices that cover it. |
+| Data Files | The byte map, the footer, the offset tables and the column metadata, in the order a reader follows them. |
+| Columns | All columns with sizes and compression ratios, and the pages of one column drawn for every data file. |
+| Indices | Every index with its type, column, the version it was built on, rows, files, size and coverage. |
 
-引き継ぐ人は、まず `docs/handover.md` を読んでください。
+Index Structure, Query (how a query walks from an index to the data files, read by read) and Optimize are designed and on the way.
 
-## 動かし方
+## Quick Start
 
-Rust のツールチェーンは Nix で管理しています。バージョンは `rust-toolchain.toml` で固定し、
-`flake.nix` がそれを読みます。開発シェルには、のちに lance 系クレートのビルドで使う `protoc` も入っています。
+You need [Nix](https://nixos.org) (with flakes) and, for the sample table, Docker. Rust, `protoc` and `just` come from the flake.
 
 ```bash
-direnv allow     # 初回だけ。以後はこのディレクトリに入ると自動で開発シェルに入る
-# direnv を使わない場合は nix develop
+direnv allow     # or: nix develop
+just sample      # write a sample LanceDB to ./sample_db (15 versions, 6 indices)
+just serve       # open http://127.0.0.1:8080
 ```
 
-Rust のバージョンを上げるときは `rust-toolchain.toml` の `channel` を書き換えます。
-そのバージョンが rust-overlay にまだ無いときは、`nix flake update rust-overlay` も実行します。
-
-よく使うコマンドは `justfile` にまとめてあります。`just` だけを実行すると一覧が出ます。
+Point it at your own tables with `just serve /path/to/lancedb`. The first build compiles lance and takes a few minutes. `just` alone lists every recipe.
 
 ```bash
-just sample      # サンプルの LanceDB を ./sample_db に作る
-just serve       # ブラウザで見る画面を起動する。http://127.0.0.1:8080 を開く
-just storage     # ./sample_db のストレージの内訳を出す
-just check       # テストとリンタ
+just storage     # what the files of ./sample_db add up to, by kind
+just check       # tests, clippy and rustfmt
 ```
 
-`just serve ./path/to/lancedb` のように、別のディレクトリも渡せます。初回のビルドは lance のコンパイルに数分かかります。
-画面には認証がないので、`127.0.0.1` 以外では待ち受けないでください。
+## Documentation
 
-直接実行するときは次のとおりです。
+- [Design](docs/design.md): what yarimochi is for, and the views
+- [Handover](docs/handover.md): decisions, open questions and what comes next
+- [API notes](docs/api-notes.md): what the lance 15.0.0 API returns on real data
+- [AGENTS.md](AGENTS.md): rules for coding agents working here
 
-```bash
-cargo test
-cargo run -- serve /path/to/lancedb --port 8080   # ブラウザの画面
-cargo run -- storage /path/to/lancedb          # LanceDB のディレクトリ(中の全テーブル)
-cargo run -- storage /path/to/table.lance      # テーブル 1 つ
-cargo run -- storage /path/to/table.lance --json
-```
+The documents are in Japanese.
 
-### Docker でサンプルの LanceDB を作る
+## License
 
-LanceDB(OSS 版)はサーバーではなく、ディスク上のディレクトリを読み書きするライブラリです。
-そのため Docker では「LanceDB を起動する」のではなく、コンテナの中で Python の LanceDB を動かして、
-ホストの `./sample_db` にテーブルを書き出します。yarimochi はそのディレクトリを読みます。
+Not chosen yet.
 
-```bash
-docker compose run --rm sample      # ./sample_db/demo.lance を作る(初回はイメージのビルドが入る)
-cargo run -- storage ./sample_db
-```
+---
 
-- 生成スクリプトは `docker/sample/make_sample.py` です。設計書の「学習用サンプルデータ」に沿って、
-  作成、追記、削除、更新、カラム追加、インデックス 6 種、インデックス後の追記、タグ付けを行い、15 バージョンを積みます。
-  `payload`(blob)カラムと `--storage-version` の切り替えはまだ入れていません。
-- 書き出し先は `LANCE_DATA=./other_dir docker compose run --rm sample` で変えられます。
-- `demo.lance` がすでにあると、上書きせずにエラーで止まります。作り直すときは先に消してください。
-- 将来 `yarimochi make-sample` ができたら、このコンテナは役目を終えます。
-
-出力例:
-
-```
-/path/to/demo.lance
-kind           files         size   share
-data               1       2.9 MB   81.0%
-index              1     683.6 KB   18.9%
-manifest           1       4.0 KB    0.1%
-deletion           1        120 B    0.0%
-total              4       3.5 MB
-```
-
-## 画面の構成
-
-どの画面にも、同じ 3 つの操作があります。URL がそのまま現在地を表します。
-
-| 操作 | 場所 | 内容 |
-| --- | --- | --- |
-| 場所 | 上のパンくず | テーブル / バージョン / フラグメント / データファイル / カラム。URL は `#/<テーブル>[/frag/<ID>｜/file/<パス>｜/col/<カラム名>]` |
-| 時間 | バージョンの帯 | バージョンを選ぶと、同じ場所をそのバージョンで表示します(`?v=`)。タグも出ます |
-| 見方 | 右上のタブ | 構造、変更(`?lens=diff`)、容量(`?lens=size`)。診断とクエリは未実装です |
-
-入口はテーブルの地図です。テーブルを「フラグメント(行)× カラム」の格子として描き、データファイルを枠、インデックスが覆う範囲を紫の帯で表します。
-行の見出し、列の見出し、枠、セルをクリックすると、フラグメント、カラム、データファイルの画面へ降ります。
-
-| 画面 | 見せるもの |
-| --- | --- |
-| 地図(構造) | マニフェスト、スキーマ、フラグメント、データファイル、カラムごとの構造とサイズ、インデックスが覆う範囲 |
-| 地図(変更) | 選んだバージョンで増えたファイルを朱色で残し、下に差分の一覧を出します |
-| 地図(容量) | ディレクトリの全ファイルのツリーマップ。面積がサイズです |
-| フラグメント | データファイル、削除ファイル、行数、覆っているインデックス |
-| データファイル | バイトの地図、フッタ、位置表(読み手がファイルをたどる順) |
-| カラム | 全カラムの一覧(並べ替えできます)と、カラム 1 つのページの図をデータファイルごとに並べたもの |
-
-左のメニューは Lance の仕様書の分け方(Table Format、File Format、Indices)に合わせ、Lance の用語で並べています。Map、Storage、Fragments、Data Files、Columns へ直接移れます。グレーの項目は未実装です。
-
-## リポジトリの構成
-
-```
-crates/yarimochi-core/   読み取り専用の inspect 層(ライブラリ)
-crates/yarimochi/        CLI とサーバー。static/ に画面の HTML、CSS、JS
-docker/sample/           サンプルの LanceDB を作るコンテナ(Python の lancedb)
-compose.yaml             docker compose の定義(いまは sample だけ)
-flake.nix                Nix の開発シェル(Rust と protoc)
-rust-toolchain.toml      Rust のバージョンの固定
-docs/design.md           設計書
-docs/api-notes.md        lance API を実データで確かめた記録
-docs/handover.md         引き継ぎメモ: 決定事項、未決事項、次にやること
-docs/ui-mock/            画面モック(HTML、スクリーンショット、生成スクリプト)
-```
+<sub>A <i>yarimochi</i> (槍持ち) was the attendant who carried his lord's spear, kept it and handed it over when it was needed. Lance is the spear.</sub>

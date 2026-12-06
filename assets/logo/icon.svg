@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="yarimochi">
+  <rect x="0.5" y="0.5" width="255" height="255" fill="#08090a" stroke="#2f343c"/>
+  <!-- grid of fragments: the table the spear points at -->
+  <g fill="none" stroke="#1c1f24">
+    <path d="M32 64H224M32 104H224M32 144H224M32 184H224M32 224H224"/>
+    <path d="M32 64V224M80 64V224M128 64V224M176 64V224M224 64V224"/>
+  </g>
+  <g fill="#4d9fff" fill-opacity="0.18" stroke="#4d9fff" stroke-opacity="0.6">
+    <rect x="36" y="148" width="40" height="32"/>
+    <rect x="84" y="148" width="40" height="32"/>
+    <rect x="36" y="188" width="40" height="32"/>
+  </g>
+  <!-- the spear, as in the app's mark -->
+  <g transform="translate(16 16) scale(9.33)" fill="none" stroke="#ff5a36" stroke-width="1.6" stroke-linecap="square" stroke-linejoin="miter">
+    <path d="M4 20 15 9"/>
+    <path d="M13 5l6 0 0 6-4 2-4-4z"/>
+  </g>
+</svg>
