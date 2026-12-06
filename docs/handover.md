@@ -107,7 +107,15 @@
 
 7 は Index Structure、8 は Query のページとして作る(上の各項目の「決めたこと」)。9 は地図の「変更」の見方(2 つの時点の差を朱色で残す)と同じ見せ方を、実行前と実行後の比較に使い、その間を動きでつなぐ形が考えられる。図の約束(直線と直角の線だけ、数値は実データだけ)はそのまま守る。メニューには TODO 7〜13 の入口(Versions、Deletion Files、Row IDs、Index Structure、Query、Optimize、I/O)をグレーの状態で置いてある。Indices(一覧)は実装済み。
 
-## 6. 注意
+## 6. CI と依存の更新
+
+- `.github/workflows/ci.yml`: main への push と PR で、`just check`、`node --check`、`cargo deny check`、zizmor(workflow の監査)を実行する。action はコミットの SHA で固定し、トークンはジョブごとに最小の権限にしている。
+- Dependabot が cargo と github-actions の更新 PR を週 1 回作る(公開から 7 日たった版だけ)。lance 系は対象外で、pylance と合わせて手で上げる。
+- `.github/workflows/dependabot-auto-merge.yml`: Dependabot の patch と minor の PR に auto-merge を設定する。main の ruleset「main · required CI」が CI の 3 ジョブを必須にしているので、CI が通ったときだけマージされる。major は手でマージする。
+- ruleset は 2 つ。「main」は削除と force push を禁止する(誰も素通りできない)。「main · required CI」は必須のチェックで、リポジトリの管理者は素通りできる(main に直接 push するため)。
+- `deny.toml` で無視している advisory は、lance の奥の依存から来るもの。lance を上げるときに見直す。
+
+## 7. 注意
 
 - **git にはコミットしていない。** ファイルを置いただけなので、内容を確認してからコミットすること。
 - **既定は読み取り専用。** 初版には、対象のデータセットへ書き込む手段を持たせない。`make-sample` だけは新しいディレクトリに書くが、既存のディレクトリは上書きしない。
