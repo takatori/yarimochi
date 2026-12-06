@@ -13,7 +13,7 @@ use axum::routing::get;
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use yarimochi_core::dataset::{self, LANCE_VERSION};
-use yarimochi_core::{storage, Error};
+use yarimochi_core::{columns, files, map, storage, Error};
 
 use crate::assets;
 
@@ -58,6 +58,11 @@ pub async fn serve(root: &Path, addr: SocketAddr) -> Result<(), Box<dyn std::err
         .route("/api/datasets/{ds}/versions", get(versions))
         .route("/api/datasets/{ds}/versions/{v}/diff", get(diff))
         .route("/api/datasets/{ds}/fragments", get(fragments))
+        .route("/api/datasets/{ds}/map", get(table_map))
+        .route("/api/datasets/{ds}/columns", get(dataset_columns))
+        .route("/api/datasets/{ds}/columns/{name}", get(column_detail))
+        .route("/api/datasets/{ds}/files/layout", get(file_layout))
+        .route("/api/datasets/{ds}/files/columns", get(file_columns))
         .with_state(Arc::new(AppState { datasets }));
 
     let listener = tokio::net::TcpListener::bind(addr).await?;
@@ -181,4 +186,56 @@ async fn fragments(
 ) -> ApiResult<dataset::FragmentList> {
     let path = dataset_path(&state, &ds)?;
     Ok(Json(dataset::fragments(&path, q.version).await?))
+}
+
+#[derive(Deserialize)]
+struct FileQuery {
+    /// Data file path relative to the dataset root, e.g. `data/xxx.lance`.
+    path: String,
+    version: Option<u64>,
+}
+
+async fn file_layout(
+    State(state): State<Shared>,
+    UrlPath(ds): UrlPath<String>,
+    Query(q): Query<FileQuery>,
+) -> ApiResult<files::FileLayout> {
+    let root = dataset_path(&state, &ds)?;
+    Ok(Json(files::file_layout(&root, q.version, &q.path).await?))
+}
+
+async fn file_columns(
+    State(state): State<Shared>,
+    UrlPath(ds): UrlPath<String>,
+    Query(q): Query<FileQuery>,
+) -> ApiResult<files::ColumnSizes> {
+    let root = dataset_path(&state, &ds)?;
+    Ok(Json(files::column_sizes(&root, q.version, &q.path).await?))
+}
+
+async fn table_map(
+    State(state): State<Shared>,
+    UrlPath(ds): UrlPath<String>,
+    Query(q): Query<VersionQuery>,
+) -> ApiResult<map::TableMap> {
+    let root = dataset_path(&state, &ds)?;
+    Ok(Json(map::table_map(&root, q.version).await?))
+}
+
+async fn dataset_columns(
+    State(state): State<Shared>,
+    UrlPath(ds): UrlPath<String>,
+    Query(q): Query<VersionQuery>,
+) -> ApiResult<columns::DatasetColumns> {
+    let root = dataset_path(&state, &ds)?;
+    Ok(Json(columns::dataset_columns(&root, q.version).await?))
+}
+
+async fn column_detail(
+    State(state): State<Shared>,
+    UrlPath((ds, name)): UrlPath<(String, String)>,
+    Query(q): Query<VersionQuery>,
+) -> ApiResult<columns::ColumnDetail> {
+    let root = dataset_path(&state, &ds)?;
+    Ok(Json(columns::column_detail(&root, q.version, &name).await?))
 }

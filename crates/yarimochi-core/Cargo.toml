@@ -7,6 +7,12 @@ repository.workspace = true
 
 [dependencies]
 lance.workspace = true
+lance-file.workspace = true
+lance-io.workspace = true
 tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+futures.workspace = true
+
+[dev-dependencies]
+lance-index.workspace = true

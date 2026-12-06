@@ -8417,7 +8417,11 @@ dependencies = [
 name = "yarimochi-core"
 version = "0.0.1"
 dependencies = [
+ "futures",
  "lance",
+ "lance-file",
+ "lance-index",
+ "lance-io",
  "serde",
  "serde_json",
  "tokio",

@@ -15,7 +15,7 @@ cargo run -p yarimochi-core --example probe -- ./sample_db/demo.lance
 | Rust | 1.100.1(`rust-toolchain.toml`) |
 | 初回ビルド | `cargo build -p yarimochi-core` が 4 分 36 秒(Apple Silicon、debug)。2 回目以降は数秒 |
 | ビルドに要る道具 | 開発シェルに `protoc` を入れて `PROTOC` を設定してある。protoc 抜きでビルドできるかは確かめていない |
-| 依存 | いまは `lance` だけで足りている。`lance-file`、`lance-index` などは、ファイル解剖とインデックス内部の画面を作るときに足す |
+| 依存 | `lance`、`lance-file`、`lance-io`。`lance-index` は、インデックス内部の画面を作るときに足す |
 
 ## 確かめた API
 
@@ -53,11 +53,58 @@ total_files_size      total_fragments   total_rows
 - **インデックスの種別名の実例。** `IVF_PQ`、`IVF_HNSW_SQ`、`BTree`、`Bitmap`、`LabelList`、`Inverted`。ベクトルは大文字とアンダースコア、スカラーはキャメルケースで、表記がそろっていません。
 - **インデックスのファイル。** 6 個のインデックスで 12 ファイルでした。`_indices/{uuid}/` の中身はマニフェストに列挙されないので、ディレクトリの走査で集めています。
 
+## ファイル解剖とエンコーディング(ビュー 5、6)
+
+プローブは `crates/yarimochi-core/examples/probe_file.rs` です。
+
+```bash
+cargo run -p yarimochi-core --example probe_file -- ./sample_db/demo.lance [fragment] [file]
+```
+
+### 確かめた API
+
+| 用途 | 呼び出し | 実際の戻り値 |
+| --- | --- | --- |
+| ファイルを開く | `ScanScheduler::new(ds.object_store(base_id).await?, SchedulerConfig::default_for_testing())` のあと `open_file(&ds.data_dir().join(name), &CachedFileSize::new(size))` | `FileScheduler` |
+| メタデータ | `FileReader::read_all_metadata(&scheduler)` | `CachedFileMetadata` |
+| ページ | `metadata.column_infos[i].page_infos[j]` | `num_rows`、`priority`、`buffer_offsets_and_sizes`、`encoding` |
+| エンコーディング | `format!("{:?}", page_info.encoding)` | `Structural(PageLayout { layout: Some(MiniBlockLayout(..)) })` の形の文字列 |
+| 元サイズ | `ds.scan()` に `with_fragments`、`project`、`limit` を付けて読み、`array.to_data().get_slice_memory_size()` を合計 | バイト数 |
+
+`CachedFileMetadata` の主なフィールドは `file_schema`、`column_metadatas`、`column_infos`、`num_rows`、`file_buffers`、`num_data_bytes`、`num_column_metadata_bytes`、`num_global_buffer_bytes`、`num_footer_bytes`、`major_version`、`minor_version` でした。
+設計書の「ファイルメタデータの読み方」の表の予想とおおむね合っています。
+
+`describe_encoding(page)` もありますが、`{:#?}` の複数行の文字列を返します。yarimochi は 1 行の `{:?}` を自前で構文解析して木にしています(`encodings.rs`)。
+
+### フッタと位置表
+
+フッタと 2 つの位置表は、ファイルから直接読んでいます。`sample_db` のフラグメント #0 の最初のデータファイル(25,017,648 B)では、次のとおりでした。
+
+| 領域 | 位置 | サイズ |
+| --- | --- | --- |
+| データページ | 0 | 25,012,672 |
+| グローバルバッファ 0(スキーマ) | 25,012,672 | 573 |
+| カラムメタデータ | 25,013,245 | 4,139 |
+| 位置表 CMO(13 列 × 16 B) | 25,017,384 | 208 |
+| 位置表 GBO(1 個 × 16 B) | 25,017,592 | 16 |
+| フッタ | 25,017,608 | 40 |
+
+各領域は隙間なく並び、合計がファイルサイズに一致しました。
+`CachedFileMetadata.num_column_metadata_bytes`(4,347)は、カラムメタデータと CMO 表の合計です。`num_footer_bytes`(4,976)は、データページより後ろ全部の合計でした。名前から想像する範囲と違うので、画面ではフッタから直接求めた値を使っています。
+
+### 実データで分かったこと
+
+- **カラムは葉のフィールドごとに 1 つです。** `tags`(list<string>)は `tags.item` の 1 カラムになり、13 フィールドで 13 カラムでした。
+- **ページの並び順はカラムの順ではありません。** `embedding`(カラム 12)のページがファイルの先頭(オフセット 0)にあり、`id`(カラム 0)は 20,480,000 からでした。
+- **選ばれた方式は、設計書の予想とほぼ一致しました。** 違ったのは `price_zstd` だけで、byte stream split は使われず、zstd + flat でした。乱数なので、圧縮率は 1.05 倍にとどまります。
+- **constant のカラムはデータページが 0 バイトです。** `const_col` の値 `07 00 00 00` はメタデータ(`inline_value`)に入っていました。
+- **`category` の辞書は LZ4 で圧縮されていました。** 辞書の番号は bitpacking です。
+- **圧縮率(元サイズ ÷ ディスク上)。** `status`(RLE)60.2 倍、`category`(dictionary)16.8 倍、`tags` 9.0 倍、`id` 4.3 倍、`text`(FSST)3.9 倍。ベクトルは 1.0 倍でした。
+
 ## まだ確かめていないこと
 
-設計書「注意点と要確認事項」のうち、ビュー 5 以降に関わるものは手を付けていません。
+設計書「注意点と要確認事項」のうち、ビュー 7 以降に関わるものは手を付けていません。
 
-- `FileReader` と `describe_encoding` によるファイル解剖とエンコーディング(ビュー 5、6)
 - `index_statistics` の JSON のキーと、ベクトルインデックスファイルの中身(ビュー 7〜9)
 - `explain_plan` と `analyze_plan`(ビュー 10)
 - タグの付いた古いバージョンを、クリーンアップがどう扱うか(第 2 段階)

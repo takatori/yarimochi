@@ -64,6 +64,11 @@ pub struct IndexInfo {
     pub rows_indexed: u64,
     /// One per index segment; each is a directory under `_indices/`.
     pub uuids: Vec<String>,
+    /// Fragments the index covers (union over segments). Fragments of the
+    /// version that are missing here hold rows the index does not see.
+    pub fragments: Vec<u64>,
+    /// Fragments of this version the index does not cover.
+    pub unindexed_fragments: Vec<u64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -321,12 +326,24 @@ pub async fn overview(root: &Path, version: Option<u64>) -> Result<Overview> {
                     .collect()
             })
             .unwrap_or_default();
+        let covered: BTreeSet<u64> = meta
+            .iter()
+            .filter_map(|m| m.fragment_bitmap.as_ref())
+            .flat_map(|b| b.iter().map(u64::from))
+            .collect();
         indices.push(IndexInfo {
             name: d.name().to_string(),
             index_type: d.index_type().to_string(),
             columns,
             rows_indexed: d.rows_indexed(),
             uuids: meta.iter().map(|m| m.uuid.to_string()).collect(),
+            unindexed_fragments: m
+                .fragments
+                .iter()
+                .map(|f| f.id)
+                .filter(|id| !covered.contains(id))
+                .collect(),
+            fragments: covered.into_iter().collect(),
         });
     }
 
@@ -651,6 +668,33 @@ mod tests {
             overview(&path, Some(9)).await,
             Err(Error::NotFound(_))
         ));
+    }
+
+    #[tokio::test]
+    async fn index_coverage_shows_unindexed_fragments() {
+        use lance_index::scalar::ScalarIndexParams;
+        use lance_index::IndexType;
+
+        let dir = sample("coverage").await;
+        let path = dir.0.join("t.lance");
+        let mut ds = Dataset::open(path.to_str().unwrap()).await.unwrap();
+        ds.create_index(
+            &["id"],
+            IndexType::BTree,
+            None,
+            &ScalarIndexParams::default(),
+            false,
+        )
+        .await
+        .unwrap();
+        // Rows appended after the index lands in a fragment the index does not cover.
+        write(&path, 150..170, WriteMode::Append).await;
+
+        let o = overview(&path, None).await.unwrap();
+        let index = &o.indices[0];
+        assert_eq!(index.columns, ["id"]);
+        assert_eq!(index.fragments, [0, 1]);
+        assert_eq!(index.unindexed_fragments, [2]);
     }
 
     #[tokio::test]

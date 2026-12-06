@@ -8,19 +8,28 @@
 </head>
 <body>
 <div class="shell">
-<nav class="side" aria-label="ビュー">
+<nav class="side" aria-label="メニュー">
   <div class="brand">
     <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#ff5a36" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20 15 9"/><path d="M13 5l6 0 0 6-4 2-4-4z"/></svg>
     <span>yarimochi</span>
   </div>
   <label>
-    <span class="lbl" style="display:block;padding:0 0 4px">テーブル</span>
+    <span class="lbl" style="display:block;padding:0 0 4px">Table</span>
     <select id="ds-select"></select>
   </label>
   <div id="nav"></div>
   <div class="lbl" id="lance-version" style="margin-top:auto;padding:0 12px"></div>
 </nav>
-<main id="main" aria-live="polite"></main>
+<div class="content">
+  <header class="topbar">
+    <span class="lbl">場所</span><nav id="crumbs" class="crumbs" aria-label="場所"></nav>
+    <span style="flex:1 1 12px"></span>
+    <span class="lbl">見方</span><nav id="lens" class="tabs" aria-label="見方"></nav>
+    <span class="chip ro">読み取り専用</span>
+  </header>
+  <div class="timebar"><span class="lbl">時間</span><nav id="timeline" class="tl" aria-label="バージョン"></nav></div>
+  <main id="main" aria-live="polite"></main>
+</div>
 </div>
 <script type="module" src="/app.js"></script>
 </body>
