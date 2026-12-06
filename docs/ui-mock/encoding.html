@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>yarimochi エンコーディングと圧縮</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+JP:wght@400;500;700&display=swap">
+<style>
+body{margin:0;background:#08090a}
+a{color:#a3abb6}a:hover{color:#ffffff}
+.nv{display:block;padding:10px 12px;text-decoration:none;font-size:13px;line-height:24px}
+.nv:hover{background:#121519}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.card{border:1px solid #1c1f24}
+.lbl{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:11px;color:#8b939e;letter-spacing:.05em}
+.q{position:relative;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;margin-left:6px;padding:0;border:1px solid #2f343c;background:transparent;color:#8b939e;font:11px 'JetBrains Mono',monospace;cursor:help;vertical-align:middle}
+.q:hover,.q:focus{color:#ffffff;border-color:#ff5a36;outline:none}
+.tt{display:none;position:absolute;z-index:9;top:30px;left:0;width:280px;padding:10px 12px;background:#14171b;border:1px solid #2f343c;color:#dfe3e8;font:12.5px/1.6 Inter,'Noto Sans JP',sans-serif;text-align:left;letter-spacing:0;white-space:normal}
+.q:hover .tt,.q:focus .tt{display:block}
+td,th{padding:8px 8px;text-align:left;border-top:1px solid #16191d;font-weight:400;vertical-align:middle}
+th{color:#8b939e;font-size:11px;letter-spacing:.06em;border-top:none}
+.chip{display:inline-block;padding:1px 6px;border:1px solid currentColor;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:11px;white-space:nowrap;margin-right:4px}
+.mb{color:#7fd3e6}.fz{color:#eec77a}.bl{color:#c3c9d1}
+.trk{height:6px;background:#1c1f24;overflow:hidden;min-width:70px}
+.fil{height:6px;background:#4d9fff}
+.box{border:1px solid #262a31;padding:10px 12px}
+</style>
+</head>
+<body>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; background: #08090a; color: #f2f3f5; font-family: Inter, 'Noto Sans JP', system-ui, sans-serif; font-size: 13px; line-height: 1.5">
+
+<nav aria-label="ビュー" style="flex: 1 1 232px; box-sizing: border-box; padding: 20px 14px; border-right: 1px solid #1c1f24; background: #08090a; display: flex; flex-direction: column; gap: 18px">
+<div style="display: flex; align-items: center; gap: 10px; padding: 0 8px">
+<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#ff5a36" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20 15 9"/><path d="M13 5l6 0 0 6-4 2-4-4z"/></svg>
+<span style="font-family: 'JetBrains Mono', monospace; font-weight: 500; font-size: 14px; letter-spacing: .04em">yarimochi</span>
+</div>
+<button type="button" class="card" style="background: transparent; display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; min-height: 44px; color: #f2f3f5; font: inherit; cursor: pointer; text-align: left">
+<span><span class="lbl" style="display: block">テーブル</span><span class="mono" style="font-size: 13px">demo.lance</span></span>
+<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8b939e" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+</button>
+<div>
+<div class="lbl" style="padding: 0 12px 4px">テーブル形式</div>
+<a class="nv" href="main.html">概観</a>
+<a class="nv" href="storage.html">ストレージマップ</a>
+<a class="nv" href="#">バージョン履歴</a>
+<a class="nv" href="fragments.html">フラグメント</a>
+</div>
+<div>
+<div class="lbl" style="padding: 0 12px 4px">ファイル形式</div>
+<a class="nv" href="anatomy.html">ファイル解剖</a>
+<a class="nv" href="encoding.html" aria-current="page" style="background: #121519; color: #ffffff; box-shadow: inset 2px 0 0 #ff5a36">エンコーディングと圧縮</a>
+</div>
+<div>
+<div class="lbl" style="padding: 0 12px 4px">インデックス</div>
+<a class="nv" href="#">インデックス一覧</a>
+<a class="nv" href="#">クエリの流れ</a>
+</div>
+<div class="lbl mono" style="margin-top: auto; padding: 0 12px">lance 15.0.0</div>
+</nav>
+
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 24px 32px 40px; display: flex; flex-direction: column; gap: 20px">
+
+<header style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+<div style="flex: 1 1 280px; min-width: 0">
+<div class="lbl mono" style="overflow-wrap: anywhere">sample_db / demo.lance</div>
+<h1 style="margin: 2px 0 0; font-size: 20px; font-weight: 600; letter-spacing: -.01em">エンコーディングと圧縮</h1>
+</div>
+<span class="card mono" style="padding: 6px 10px; font-size: 12px; color: #a3abb6">フラグメント 0 · 7c1e09b2…a4e7.lance</span>
+<span class="card mono" style="padding: 6px 10px; font-size: 12px">40,000 行 · 13 カラム</span>
+</header>
+
+<div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+
+<section class="card" style="flex: 7 1 520px; min-width: 0; padding: 16px 18px">
+<h2 style="margin: 0; font-size: 13px; font-weight: 600; letter-spacing: .04em">カラムとエンコーディング<button type="button" class="q">?<span class="tt" role="tooltip">元サイズは、そのカラムを Arrow 配列として読んだときのバッファ合計です。バーは元サイズに対するディスク上サイズの割合を示します。</span></button></h2>
+<div style="overflow-x: auto; margin-top: 4px">
+<table style="width: 100%; border-collapse: collapse; font-size: 13px">
+<tr><th scope="col">カラム · 型</th><th scope="col">構造 · 圧縮</th><th scope="col">ディスク / 元</th><th scope="col" style="text-align: right">元 → ディスク</th><th scope="col" style="text-align: right">圧縮率</th></tr>
+<tr><td class="mono">id<div class="lbl mono">int64</div></td><td><span class="chip mb">mini-block</span> bitpacking</td><td><div class="trk" aria-hidden="true"><div class="fil" style="width: 25%"></div></div></td><td class="mono" style="text-align: right; white-space: nowrap">320 KB → 80 KB</td><td class="mono" style="text-align: right">4.0×</td></tr>
+<tr style="background: #121519; box-shadow: inset 2px 0 0 #ff5a36"><td class="mono" style="color: #ffffff; font-weight: 500">category<div class="lbl mono">string</div></td><td><span class="chip mb">mini-block</span> dictionary</td><td><div class="trk" aria-hidden="true"><div class="fil" style="width: 4%"></div></div></td><td class="mono" style="text-align: right; white-space: nowrap">480 KB → 20 KB</td><td class="mono" style="text-align: right">24×</td></tr>
+<tr><td class="mono">status<div class="lbl mono">int8</div></td><td><span class="chip mb">mini-block</span> RLE</td><td><div class="trk" aria-hidden="true"><div class="fil" style="width: 1%"></div></div></td><td class="mono" style="text-align: right; white-space: nowrap">40 KB → 0.4 KB</td><td class="mono" style="text-align: right">100×</td></tr>
+<tr><td class="mono">text<div class="lbl mono">string</div></td><td><span class="chip mb">mini-block</span> FSST</td><td><div class="trk" aria-hidden="true"><div class="fil" style="width: 61%"></div></div></td><td class="mono" style="text-align: right; white-space: nowrap">6.4 MB → 3.9 MB</td><td class="mono" style="text-align: right">1.6×</td></tr>
+<tr><td class="mono">price<div class="lbl mono">float64</div></td><td><span class="chip mb">mini-block</span> flat</td><td><div class="trk" aria-hidden="true"><div class="fil" style="width: 100%"></div></div></td><td class="mono" style="text-align: right; white-space: nowrap">320 KB → 320 KB</td><td class="mono" style="text-align: right">1.0×</td></tr>
+<tr><td class="mono">price_zstd<div class="lbl mono">float64</div></td><td><span class="chip mb">mini-block</span> BSS + zstd</td><td><div class="trk" aria-hidden="true"><div class="fil" style="width: 89%"></div></div></td><td class="mono" style="text-align: right; white-space: nowrap">320 KB → 286 KB</td><td class="mono" style="text-align: right">1.1×</td></tr>
+<tr><td class="mono">embedding<div class="lbl mono">float32[128]</div></td><td><span class="chip fz">full-zip</span> flat</td><td><div class="trk" aria-hidden="true"><div class="fil" style="width: 100%"></div></div></td><td class="mono" style="text-align: right; white-space: nowrap">20.5 MB → 20.5 MB</td><td class="mono" style="text-align: right">1.0×</td></tr>
+<tr><td class="mono">payload<div class="lbl mono">large_binary</div></td><td><span class="chip bl">blob</span> </td><td><div class="trk" aria-hidden="true"><div class="fil" style="width: 100%"></div></div></td><td class="mono" style="text-align: right; white-space: nowrap">99.6 MB → 99.6 MB</td><td class="mono" style="text-align: right">1.0×</td></tr>
+</table>
+</div>
+</section>
+
+<aside class="card" aria-label="選択中のカラム" style="flex: 3 1 300px; min-width: 0; padding: 18px 20px">
+<div class="lbl">選択中のカラム</div>
+<h2 class="mono" style="margin: 4px 0 12px; font-size: 15px; font-weight: 500">category <span style="color: #8b939e; font-size: 12px">string</span></h2>
+<div class="lbl" style="margin-bottom: 6px">エンコーディングの入れ子<button type="button" class="q">?<span class="tt" role="tooltip" style="left: auto; right: 0">値の種類が 10 しかないため辞書になっています。同じ文字列でも text は値がほぼすべて異なるので、辞書ではなく FSST が選ばれます。</span></button></div>
+<div class="box" style="border-color: #2c5560">
+<div class="mono" style="font-size: 12px; color: #7fd3e6">mini-block</div>
+<div class="box" style="margin-top: 8px">
+<div class="mono" style="font-size: 12px">dictionary</div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px">
+<div class="box" style="flex: 1 1 110px"><div class="lbl">indices</div><div class="mono" style="font-size: 12px">fixed width</div><div class="lbl mono">bits_per_value=4</div><div class="mono" style="margin-top: 6px; padding: 4px 6px; background: #132b46; font-size: 11px">buffer</div></div>
+<div class="box" style="flex: 1 1 110px"><div class="lbl">items</div><div class="mono" style="font-size: 12px">variable width</div><div class="lbl mono">10 個</div><div class="mono" style="margin-top: 6px; padding: 4px 6px; background: #132b46; font-size: 11px">buffer</div></div>
+</div>
+</div>
+</div>
+<a href="anatomy.html" style="display: flex; justify-content: space-between; margin-top: 14px; padding: 12px 14px; border: 1px solid #ff5a36; color: #ff5a36; text-decoration: none">ページの中身を見る <span aria-hidden="true">→</span></a>
+</aside>
+
+</div>
+
+</main>
+</div>
+</body>
+</html>

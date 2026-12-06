@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>yarimochi ストレージマップ</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+JP:wght@400;500;700&display=swap">
+<style>
+body{margin:0;background:#08090a}
+a{color:#a3abb6}a:hover{color:#ffffff}
+.nv{display:block;padding:10px 12px;text-decoration:none;font-size:13px;line-height:24px}
+.nv:hover{background:#121519}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.card{border:1px solid #1c1f24}
+.lbl{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:11px;color:#8b939e;letter-spacing:.05em}
+.q{position:relative;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;margin-left:6px;padding:0;border:1px solid #2f343c;background:transparent;color:#8b939e;font:11px 'JetBrains Mono',monospace;cursor:help;vertical-align:middle}
+.q:hover,.q:focus{color:#ffffff;border-color:#ff5a36;outline:none}
+.tt{display:none;position:absolute;z-index:9;top:30px;left:0;width:280px;padding:10px 12px;background:#14171b;border:1px solid #2f343c;color:#dfe3e8;font:12.5px/1.6 Inter,'Noto Sans JP',sans-serif;text-align:left;letter-spacing:0;white-space:normal}
+.q:hover .tt,.q:focus .tt{display:block}
+.cell{box-sizing:border-box;min-width:0;min-height:0;overflow:hidden;padding:8px 10px;font-size:12px;line-height:1.45}
+.d{background:#132b46;color:#cfe3fb}
+.i{background:#271f4a;color:#ddd4fb}
+dt{font-family:'JetBrains Mono',ui-monospace,monospace;color:#8b939e;font-size:11px;letter-spacing:.06em}dd{margin:0 0 10px}
+</style>
+</head>
+<body>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; background: #08090a; color: #f2f3f5; font-family: Inter, 'Noto Sans JP', system-ui, sans-serif; font-size: 13px; line-height: 1.5">
+
+<nav aria-label="ビュー" style="flex: 1 1 232px; box-sizing: border-box; padding: 20px 14px; border-right: 1px solid #1c1f24; background: #08090a; display: flex; flex-direction: column; gap: 18px">
+<div style="display: flex; align-items: center; gap: 10px; padding: 0 8px">
+<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#ff5a36" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20 15 9"/><path d="M13 5l6 0 0 6-4 2-4-4z"/></svg>
+<span style="font-family: 'JetBrains Mono', monospace; font-weight: 500; font-size: 14px; letter-spacing: .04em">yarimochi</span>
+</div>
+<button type="button" class="card" style="background: transparent; display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; min-height: 44px; color: #f2f3f5; font: inherit; cursor: pointer; text-align: left">
+<span><span class="lbl" style="display: block">テーブル</span><span class="mono" style="font-size: 13px">demo.lance</span></span>
+<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8b939e" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+</button>
+<div>
+<div class="lbl" style="padding: 0 12px 4px">テーブル形式</div>
+<a class="nv" href="main.html">概観</a>
+<a class="nv" href="storage.html" aria-current="page" style="background: #121519; color: #ffffff; box-shadow: inset 2px 0 0 #ff5a36">ストレージマップ</a>
+<a class="nv" href="#">バージョン履歴</a>
+<a class="nv" href="fragments.html">フラグメント</a>
+</div>
+<div>
+<div class="lbl" style="padding: 0 12px 4px">ファイル形式</div>
+<a class="nv" href="anatomy.html">ファイル解剖</a>
+<a class="nv" href="encoding.html">エンコーディングと圧縮</a>
+</div>
+<div>
+<div class="lbl" style="padding: 0 12px 4px">インデックス</div>
+<a class="nv" href="#">インデックス一覧</a>
+<a class="nv" href="#">クエリの流れ</a>
+</div>
+<div class="lbl mono" style="margin-top: auto; padding: 0 12px">lance 15.0.0</div>
+</nav>
+
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 24px 32px 40px; display: flex; flex-direction: column; gap: 20px">
+
+<header style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+<div style="flex: 1 1 280px; min-width: 0">
+<div class="lbl mono" style="overflow-wrap: anywhere">sample_db / demo.lance</div>
+<h1 style="margin: 2px 0 0; font-size: 20px; font-weight: 600; letter-spacing: -.01em">ストレージマップ</h1>
+</div>
+<span class="card mono" style="padding: 6px 10px; font-size: 12px">v15 · 最新</span>
+<span class="mono" style="padding: 6px 10px; font-size: 12px; border: 1px solid #1c1f24; color: #7fd6ae">読み取り専用</span>
+</header>
+
+<div style="display: flex; flex-wrap: wrap; gap: 18px; align-items: center; font-size: 13px; color: #c9ced6">
+<span>面積 = ファイルサイズ<button type="button" class="q">?<span class="tt" role="tooltip">行を追記するたびに新しいフラグメントができ、データファイルが 1 つ増えます。既存のファイルは書き換わりません。</span></button></span>
+<span><span aria-hidden="true" style="display: inline-block; width: 10px; height: 10px; background: #4d9fff; margin-right: 6px"></span>データ</span>
+<span><span aria-hidden="true" style="display: inline-block; width: 10px; height: 10px; background: #a88bff; margin-right: 6px"></span>インデックス</span>
+<span><span aria-hidden="true" style="display: inline-block; width: 10px; height: 10px; background: #8b94a1; margin-right: 6px"></span>その他</span>
+<span><span aria-hidden="true" style="display: inline-block; width: 10px; height: 10px; border: 2px solid #ff5a36; box-sizing: border-box; margin-right: 6px"></span>選択中</span>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+
+<section class="card" aria-label="ファイルのツリーマップ" style="flex: 7 1 520px; min-width: 0; padding: 14px">
+<div style="display: flex; gap: 2px; height: 560px">
+
+<div style="flex: 335.8 1 0; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+<div class="mono" style="font-size: 12px; color: #9cc6ff">data/ · 335.8 MB · 78.8%</div>
+<div style="flex: 1 1 0; min-height: 0; display: flex; gap: 2px">
+<a class="cell d" href="anatomy.html" style="flex: 128.1 1 0; text-decoration: none; outline: 2px solid #ff5a36; outline-offset: -2px; background: #1c4270">
+<div class="mono" style="font-weight: 500; color: #ffffff">フラグメント 0</div>
+<div class="mono">128.1 MB</div>
+<div>40,000 行</div>
+</a>
+<div style="flex: 207.7 1 0; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+<div style="flex: 95.8 1 0; min-height: 0; display: flex; gap: 2px">
+<div class="cell d" style="flex: 48 1 0"><div class="mono" style="font-weight: 500">フラグメント 1</div><div class="mono">48.0 MB</div><div>削除 4,000</div></div>
+<div class="cell d" style="flex: 47.8 1 0"><div class="mono" style="font-weight: 500">フラグメント 2</div><div class="mono">47.8 MB</div><div>削除 320</div></div>
+</div>
+<div style="flex: 96.1 1 0; min-height: 0; display: flex; gap: 2px">
+<div class="cell d" style="flex: 47.9 1 0"><div class="mono" style="font-weight: 500">フラグメント 3</div><div class="mono">47.9 MB</div><div>削除 15,200</div></div>
+<div class="cell d" style="flex: 48.2 1 0"><div class="mono" style="font-weight: 500">フラグメント 5</div><div class="mono">48.2 MB</div><div>未インデックス</div></div>
+</div>
+<div style="flex: 15.8 1 0; min-height: 40px; display: flex; gap: 2px">
+<div class="cell d mono" style="flex: 9.6 1 0; padding: 6px 10px">フラグメント 4 · 9.6 MB</div>
+<div class="cell d mono" style="flex: 6.2 1 0; padding: 6px 10px">追加列 · 6.2 MB</div>
+</div>
+</div>
+</div>
+</div>
+
+<div style="flex: 90.2 1 0; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+<div class="mono" style="font-size: 12px; color: #c9b9ff">_indices/ · 88.6 MB</div>
+<div class="cell i" style="flex: 38.9 1 0"><div class="mono" style="font-weight: 500">vec_small</div><div class="mono">IVF_HNSW_SQ</div><div class="mono">38.9 MB</div></div>
+<div class="cell i" style="flex: 21.4 1 0"><div class="mono" style="font-weight: 500">embedding</div><div class="mono">IVF_PQ · 21.4 MB</div></div>
+<div class="cell i" style="flex: 19.6 1 0"><div class="mono" style="font-weight: 500">text</div><div class="mono">INVERTED · 19.6 MB</div></div>
+<div class="cell i mono" style="flex: 8.7 1 0; min-height: 34px; padding: 6px 10px">他 3 個 · 8.7 MB</div>
+<div class="cell mono" style="flex: 1.6 1 0; min-height: 34px; padding: 6px 10px; background: #2a2f36; color: #d5dae0">その他 · 1.6 MB</div>
+</div>
+
+</div>
+</section>
+
+<aside class="card" aria-label="選択中のファイル" style="flex: 3 1 280px; min-width: 0; padding: 18px 20px">
+<div class="lbl">選択中</div>
+<h2 class="mono" style="margin: 4px 0 12px; font-size: 13px; font-weight: 500; overflow-wrap: anywhere">data/7c1e09b2-4f6a-4d1b-9a3e-5d20c8f1a4e7.lance</h2>
+<dl style="margin: 0; font-size: 13px">
+<dt>種別</dt><dd>データファイル</dd>
+<dt>サイズ</dt><dd class="mono">128.1 MB</dd>
+<dt>フラグメント</dt><dd class="mono">0</dd>
+<dt>行数</dt><dd class="mono">40,000</dd>
+<dt>作成されたバージョン</dt><dd class="mono">v1</dd>
+</dl>
+<a href="anatomy.html" style="display: flex; justify-content: space-between; padding: 12px 14px; background: #ff5a36; color: #08090a; font-weight: 600; text-decoration: none">ファイル解剖で開く <span aria-hidden="true">→</span></a>
+</aside>
+
+</div>
+
+</main>
+</div>
+</body>
+</html>
