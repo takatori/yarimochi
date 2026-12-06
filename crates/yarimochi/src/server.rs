@@ -51,6 +51,7 @@ pub async fn serve(root: &Path, addr: SocketAddr) -> Result<(), Box<dyn std::err
         .route("/", get(assets::index))
         .route("/app.js", get(assets::app_js))
         .route("/app.css", get(assets::app_css))
+        .route("/favicon.svg", get(assets::favicon))
         .route("/healthz", get(healthz))
         .route("/api/datasets", get(list_datasets))
         .route("/api/datasets/{ds}", get(overview))
