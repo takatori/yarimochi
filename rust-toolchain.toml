@@ -1,0 +1,6 @@
+# The Rust toolchain for this repository. flake.nix reads this file through
+# rust-overlay, and rustup reads it too, so the version is pinned in one place.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy", "rust-src", "rust-analyzer"]
+profile = "minimal"
