@@ -1,0 +1,14 @@
+[package]
+name = "yarimochi"
+description = "See, diagnose and maintain Lance tables"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+
+[dependencies]
+yarimochi-core = { path = "../yarimochi-core" }
+axum.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true

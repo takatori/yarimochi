@@ -1,0 +1,12 @@
+[package]
+name = "yarimochi-core"
+description = "Read-only inspection of Lance datasets (the inspect layer of yarimochi)"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+
+[dependencies]
+lance.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true

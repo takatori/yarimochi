@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = ["crates/yarimochi-core", "crates/yarimochi"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2021"
+repository = "https://github.com/takatori/yarimochi"
+
+# The lance crates move fast (see docs/handover.md): pin them all to one exact
+# version. 15.0.0 matches the pylance that writes docker/sample.
+[workspace.dependencies]
+lance = "=15.0.0"
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+axum = "0.8"
+clap = { version = "4", features = ["derive", "env"] }

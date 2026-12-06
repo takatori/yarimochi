@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>yarimochi</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div class="shell">
+<nav class="side" aria-label="ビュー">
+  <div class="brand">
+    <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#ff5a36" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20 15 9"/><path d="M13 5l6 0 0 6-4 2-4-4z"/></svg>
+    <span>yarimochi</span>
+  </div>
+  <label>
+    <span class="lbl" style="display:block;padding:0 0 4px">テーブル</span>
+    <select id="ds-select"></select>
+  </label>
+  <div id="nav"></div>
+  <div class="lbl" id="lance-version" style="margin-top:auto;padding:0 12px"></div>
+</nav>
+<main id="main" aria-live="polite"></main>
+</div>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
