@@ -4,6 +4,7 @@ description = "Read-only inspection of Lance datasets (the inspect layer of yari
 version.workspace = true
 edition.workspace = true
 repository.workspace = true
+license.workspace = true
 
 [dependencies]
 lance.workspace = true

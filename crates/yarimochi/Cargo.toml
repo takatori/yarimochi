@@ -4,6 +4,7 @@ description = "See, diagnose and maintain Lance tables"
 version.workspace = true
 edition.workspace = true
 repository.workspace = true
+license.workspace = true
 
 [dependencies]
 yarimochi-core = { path = "../yarimochi-core" }

@@ -11,6 +11,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/rust-1.100-dea584" alt="Rust 1.100">
   <img src="https://img.shields.io/badge/lance-15.0.0-ff5a36" alt="lance 15.0.0">
+  <img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue" alt="License: MIT OR Apache-2.0">
   <img src="https://img.shields.io/badge/status-v0.1%20in%20progress-8b939e" alt="status: v0.1 in progress">
 </p>
 
@@ -141,14 +142,15 @@ assets/                  README のロゴとスクリーンショット
 docs/design.md           設計書
 docs/api-notes.md        lance の API を実データで確かめた記録
 docs/handover.md         引き継ぎメモ: 決定事項、未決事項、次にやること
-docs/ui-mock/            初期の画面モック
 ```
 
 引き継ぐ人はまず `docs/handover.md` を読んでください。
 
 ## ライセンス
 
-まだ決めていません。
+[Apache License, Version 2.0](LICENSE-APACHE) と [MIT License](LICENSE-MIT) のどちらかを選んで使えます。
+
+貢献していただいたものは、特に断りがない限り、同じく両方のライセンスで提供されるものとします。
 
 ---
 

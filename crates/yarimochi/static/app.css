@@ -1,4 +1,4 @@
-/* yarimochi viewer. Colours and parts come from docs/ui-mock/gen.py:
+/* yarimochi viewer:
    dark background, square corners, thin rules, monospace labels, one accent. */
 :root {
   --bg: #08090a;

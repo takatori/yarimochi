@@ -43,6 +43,3 @@ fmt:
 # テストとリンタをまとめて実行する(commit の前に)
 check: test lint
 
-# 画面モックをブラウザで開く(数値はサンプル値。実データではない)
-mock:
-    open docs/ui-mock/main.html

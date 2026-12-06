@@ -6,6 +6,7 @@ members = ["crates/yarimochi-core", "crates/yarimochi"]
 version = "0.0.1"
 edition = "2021"
 repository = "https://github.com/takatori/yarimochi"
+license = "MIT OR Apache-2.0"
 
 # The lance crates move fast (see docs/handover.md): pin them all to one exact
 # version. 15.0.0 matches the pylance that writes docker/sample.
