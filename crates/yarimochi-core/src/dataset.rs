@@ -69,6 +69,14 @@ pub struct IndexInfo {
     pub fragments: Vec<u64>,
     /// Fragments of this version the index does not cover.
     pub unindexed_fragments: Vec<u64>,
+    /// Dataset version the index was last built or updated on (latest over segments).
+    /// The commit that added the index is a later version.
+    pub dataset_version: u64,
+    /// When the oldest segment was created, if lance recorded it.
+    pub created_at: Option<String>,
+    /// Files under the index's `_indices/{uuid}/` directories, and their total size.
+    pub files: usize,
+    pub bytes: u64,
 }
 
 #[derive(Debug, Serialize)]
@@ -331,12 +339,30 @@ pub async fn overview(root: &Path, version: Option<u64>) -> Result<Overview> {
             .filter_map(|m| m.fragment_bitmap.as_ref())
             .flat_map(|b| b.iter().map(u64::from))
             .collect();
+        let uuids: Vec<String> = meta.iter().map(|m| m.uuid.to_string()).collect();
+        let own: Vec<&storage::FileEntry> = scan
+            .files
+            .iter()
+            .filter(|f| {
+                uuids
+                    .iter()
+                    .any(|u| f.path.starts_with(&format!("_indices/{u}/")))
+            })
+            .collect();
         indices.push(IndexInfo {
             name: d.name().to_string(),
             index_type: d.index_type().to_string(),
             columns,
             rows_indexed: d.rows_indexed(),
-            uuids: meta.iter().map(|m| m.uuid.to_string()).collect(),
+            dataset_version: meta.iter().map(|m| m.dataset_version).max().unwrap_or(0),
+            created_at: meta
+                .iter()
+                .filter_map(|m| m.created_at)
+                .min()
+                .map(|t| t.to_rfc3339()),
+            files: own.len(),
+            bytes: own.iter().map(|f| f.size).sum(),
+            uuids,
             unindexed_fragments: m
                 .fragments
                 .iter()
@@ -695,6 +721,9 @@ mod tests {
         assert_eq!(index.columns, ["id"]);
         assert_eq!(index.fragments, [0, 1]);
         assert_eq!(index.unindexed_fragments, [2]);
+        // Built on version 3 (after the delete) and committed as version 4.
+        assert_eq!(index.dataset_version, 3);
+        assert!(index.files > 0 && index.bytes > 0);
     }
 
     #[tokio::test]

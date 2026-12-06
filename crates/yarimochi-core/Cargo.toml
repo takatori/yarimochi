@@ -16,3 +16,5 @@ futures.workspace = true
 
 [dev-dependencies]
 lance-index.workspace = true
+# Only for examples/probe_io.rs: records every read (path, range, order).
+lance-io = { workspace = true, features = ["test-util"] }

@@ -52,6 +52,7 @@ total_files_size      total_fragments   total_rows
 - **操作名の実例。** `Overwrite`(作成)、`Append`、`Delete`、`Update`、`Merge`(カラム追加)、`CreateIndex`。
 - **インデックスの種別名の実例。** `IVF_PQ`、`IVF_HNSW_SQ`、`BTree`、`Bitmap`、`LabelList`、`Inverted`。ベクトルは大文字とアンダースコア、スカラーはキャメルケースで、表記がそろっていません。
 - **インデックスのファイル。** 6 個のインデックスで 12 ファイルでした。`_indices/{uuid}/` の中身はマニフェストに列挙されないので、ディレクトリの走査で集めています。
+- **インデックスを作ったバージョン。** `IndexMetadata.dataset_version` は「index を作った(最後に更新した)ときの dataset version」です。index を足した commit はそれより後のバージョンになります。サンプルでは 8〜13 で、CreateIndex の commit は v9〜v14 でした。ただし 1 を足せば commit のバージョンになるとは限らないので(間に別の commit が入りうる)、画面には `built on vN` と出しています。`created_at` も記録されています(古い lance で作った index では None)。
 
 ## ファイル解剖とエンコーディング(ビュー 5、6)
 
@@ -108,3 +109,14 @@ cargo run -p yarimochi-core --example probe_file -- ./sample_db/demo.lance [frag
 - `index_statistics` の JSON のキーと、ベクトルインデックスファイルの中身(ビュー 7〜9)
 - `explain_plan` と `analyze_plan`(ビュー 10)
 - タグの付いた古いバージョンを、クリーンアップがどう扱うか(第 2 段階)
+
+## 読み取りの記録(Query のビューのため)
+
+`examples/probe_io.rs` で確かめた(15.0.0)。
+
+- `ReadParams.store_options` の `ObjectStoreParams.object_store_wrapper` に `WrappingObjectStore` を渡して `DatasetBuilder::with_read_params` で開くと、ローカルのファイルの読み取りもラッパーを通る。読み取りごとに、メソッド(`get_opts`、`head`)、パス、バイト範囲が順に取れる。
+- probe では lance-io の `IOTracker` を使った。読み取りの一覧(`IoStats.requests`)は `test-util` フィーチャーのときだけ記録されるので、dev-dependency でだけ有効にしている。実装では、同じことをする自前のラッパーを inspect 層に置く。
+- 開くとき: `_versions/latest_version_hint.json`、manifest の `head` と本体の 3 回(3,458 B)。
+- `id = 60000`(全カラムを返す)は、BTree の page_lookup と page_data の 6 回のあと、deletion file を 1 回、data file を 30 回以上読み、1 行に 43 回 3.2 MB を読んだ。返すカラムを絞れば大きく減るはず(未確認)。
+- `price > 99`(index なし)は、deletion file 4 個のあと、全 fragment の data file を読み、169 回 54.7 MB だった。plan は ProjectionExec の下に LanceRead が 2 段(filter に使うカラムを先に読み、残りのカラムを後から読む)。
+

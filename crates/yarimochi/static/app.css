@@ -59,24 +59,19 @@ select option { background: var(--bg); }
 .crumbs a:hover { color: #fff; }
 .crumbs a[aria-current="page"] { color: #fff; box-shadow: inset 0 -1px 0 var(--accent); }
 .crumbs span { color: var(--muted); }
-.tabs { display: flex; }
-.tab { padding: 5px 12px; margin-left: -1px; border: 1px solid var(--rule-2); font: 12px var(--mono); color: var(--soft); text-decoration: none; }
-.tab.on { position: relative; color: #fff; border-color: var(--accent); }
-.tab.off { color: #4a515b; border-style: dashed; }
 .timebar { display: flex; align-items: flex-start; gap: 12px; padding: 10px 32px 0; border-bottom: 1px solid var(--rule); }
 .timebar > .lbl { padding-top: 10px; }
+.timebar[hidden] { display: none; }
 .tl { display: flex; flex: 1 1 0; min-width: 0; overflow-x: auto; padding-bottom: 22px; }
-.tv { position: relative; flex: 0 0 62px; margin-left: -1px; padding: 4px 2px 5px; border: 1px solid var(--rule-2); text-align: center; text-decoration: none; font: 11px/1.35 var(--mono); color: var(--muted); }
+.tv { position: relative; flex: 0 0 auto; min-width: 62px; margin-left: -1px; padding: 4px 6px 5px; border: 1px solid var(--rule-2); text-align: center; text-decoration: none; font: 11px/1.35 var(--mono); color: var(--muted); }
 .tv b { display: block; font-weight: 400; color: var(--soft); }
-.tv span { display: block; font: 10px var(--sans); }
+.tv span { display: block; font: 10px var(--mono); }
 .tv i { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 4px; font-style: normal; font-size: 10px; color: var(--accent); white-space: nowrap; }
 .tv:hover { background: var(--hover); }
 .tv.base { border-color: #dfe3e8; z-index: 1; }
 .tv.on { border-color: var(--accent); background: rgba(255, 90, 54, .12); z-index: 2; }
 .tv.on b { color: #fff; font-weight: 600; }
 main { min-width: 0; padding: 20px 32px 40px; display: flex; flex-direction: column; gap: 20px; }
-.chip { padding: 6px 10px; font: 12px var(--mono); border: 1px solid var(--rule); }
-.chip.ro { color: var(--ok); }
 
 .q {
   position: relative; display: inline-flex; align-items: center; justify-content: center;
@@ -176,14 +171,32 @@ a.sort { color: inherit; text-decoration: none; }
 a.sort:hover, a.sort.on { color: #fff; }
 a.pill { text-decoration: none; }
 a.pill:hover { color: #fff; border-color: var(--soft); }
-.vstrip { display: flex; margin: 12px 0 4px; }
+.vstrip { display: flex; flex-wrap: wrap; margin: 12px 0 4px; }
 .vcell { flex: 1 1 0; display: flex; justify-content: space-between; gap: 8px; padding: 6px 10px; margin-left: -1px; border: 1px solid var(--rule-2); color: var(--soft); text-decoration: none; }
-.vcell b { color: #fff; }
-.vcell.odd { position: relative; border-color: var(--accent); }
-.vcell.odd b { color: var(--accent); }
-.vtag { display: inline-block; width: 18px; line-height: 18px; text-align: center; border: 1px solid var(--rule-2); font: 600 11px var(--mono); }
-.vtag.odd { border-color: var(--accent); color: var(--accent); }
+.vcell { min-width: 160px; flex-direction: column; justify-content: flex-start; gap: 2px; }
+.vcell b { color: #fff; font: 500 11px/18px var(--mono); }
+.vcell b span { white-space: nowrap; }
 .cfile { margin-top: 14px; padding: 12px 0 0 12px; border-top: 1px solid var(--rule); border-left: 2px solid transparent; }
 .cfile.on { border-left-color: var(--accent); }
 .notes { display: flex; flex-wrap: wrap; gap: 4px 28px; margin-top: 8px; }
 .notes > div { flex: 1 1 300px; }
+
+/* Hover explanations */
+[data-tip] { cursor: help; }
+a[data-tip] { cursor: pointer; }
+.term { border-bottom: 1px dotted var(--muted); }
+.stag { display: inline-block; padding: 0 6px; border: 1px solid var(--rule-2); font: 11px/18px var(--mono); color: var(--soft); }
+.stag .term { border-bottom-color: currentColor; }
+#hover-tip {
+  position: fixed; z-index: 50; max-width: 340px; padding: 8px 10px; pointer-events: none;
+  background: #14171b; border: 1px solid var(--rule-2); color: #dfe3e8;
+  font: 400 12.5px/1.6 var(--sans);
+}
+#hover-tip[hidden] { display: none; }
+
+/* Diff switch at the end of the version strip */
+.tg { flex: 0 0 auto; align-self: flex-start; margin-top: 4px; padding: 6px 12px; border: 1px solid var(--rule-2); font: 12px var(--mono); color: var(--soft); text-decoration: none; white-space: nowrap; }
+.tg::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border: 1px solid currentColor; vertical-align: 0; }
+.tg.on { color: #fff; border-color: var(--accent); }
+.tg.on::before { background: var(--accent); border-color: var(--accent); }
+.tg[hidden] { display: none; }
