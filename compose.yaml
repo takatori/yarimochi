@@ -1,0 +1,13 @@
+# Local development services.
+#
+#   docker compose run --rm sample      # writes ./sample_db/demo.lance
+#   cargo run -- storage ./sample_db    # yarimochi reads it from the host
+#
+# LanceDB OSS has no server: `sample` runs once, writes the database directory
+# into ./sample_db and exits. The yarimochi service from docs/design.md
+# ("Docker 実行") is added here once `serve` exists.
+services:
+  sample:
+    build: docker/sample
+    volumes:
+      - ${LANCE_DATA:-./sample_db}:/out
