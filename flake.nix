@@ -30,6 +30,8 @@
               # The lance crates (phase 0 in docs/handover.md) compile .proto files.
               pkgs.protobuf
               pkgs.just
+              # Supply-chain checks (deny.toml): advisories, licenses, sources.
+              pkgs.cargo-deny
             ];
             PROTOC = "${pkgs.protobuf}/bin/protoc";
           };

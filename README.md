@@ -91,6 +91,7 @@ Point it at your own tables with `just serve /path/to/lancedb`. The first build 
 ```bash
 just storage     # what the files of ./sample_db add up to, by kind
 just check       # tests, clippy and rustfmt
+just deny        # dependency advisories, licenses and sources (cargo-deny)
 ```
 
 ## Documentation

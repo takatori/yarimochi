@@ -1,0 +1,63 @@
+# cargo-deny: supply-chain checks run in CI (`just deny`).
+# https://embarkstudios.github.io/cargo-deny/
+
+[graph]
+all-features = false
+
+[advisories]
+# RustSec advisories. Vulnerabilities anywhere in the tree fail the check.
+# Unmaintained crates fail only when we depend on them directly: most come
+# through lance, pinned to 15.0.0, and are not ours to replace. Advisories
+# ignored below are listed with the reason; review them when lance is upgraded.
+yanked = "deny"
+unmaintained = "workspace"
+ignore = [
+    # rsa (Marvin attack), pulled in by opendal's Azure signer via lance-io.
+    # yarimochi reads local files only and never performs RSA operations.
+    # Revisit when lance moves to rsa >= 0.10.
+    { id = "RUSTSEC-2023-0071", reason = "rsa comes only through the Azure backend of opendal; yarimochi reads local files and does no RSA operations" },
+    # Unsound APIs in crates that lance 15.0.0 pulls in; yarimochi does not call them.
+    # lru 0.16.4, via goosefs-sdk in lance-io.
+    { id = "RUSTSEC-2026-0253", reason = "lru via lance-io (goosefs-sdk); not called by yarimochi" },
+    # heapless 0.8.0, via rstar and geo in lance-datafusion (geospatial functions).
+    { id = "RUSTSEC-2026-0574", reason = "heapless via lance-datafusion (rstar, geo); not called by yarimochi" },
+    { id = "RUSTSEC-2026-0575", reason = "heapless via lance-datafusion (rstar, geo); not called by yarimochi" },
+    { id = "RUSTSEC-2026-0576", reason = "heapless via lance-datafusion (rstar, geo); not called by yarimochi" },
+    { id = "RUSTSEC-2026-0577", reason = "heapless via lance-datafusion (rstar, geo); not called by yarimochi" },
+    { id = "RUSTSEC-2026-0578", reason = "heapless via lance-datafusion (rstar, geo); not called by yarimochi" },
+    { id = "RUSTSEC-2026-0579", reason = "heapless via lance-datafusion (rstar, geo); not called by yarimochi" },
+    { id = "RUSTSEC-2026-0580", reason = "heapless via lance-datafusion (rstar, geo); not called by yarimochi" },
+    { id = "RUSTSEC-2026-0581", reason = "heapless via lance-datafusion (rstar, geo); not called by yarimochi" },
+    { id = "RUSTSEC-2026-0582", reason = "heapless via lance-datafusion (rstar, geo); not called by yarimochi" },
+]
+
+[licenses]
+# Licenses allowed for dependencies; anything else fails the check.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "CC0-1.0",
+    "BSL-1.0",
+    "MPL-2.0",
+    "CDLA-Permissive-2.0",
+]
+confidence-threshold = 0.9
+
+[bans]
+# lance pulls in several versions of some crates; report, do not fail.
+multiple-versions = "warn"
+wildcards = "deny"
+# Path dependencies inside this workspace (publish = false) have no version.
+allow-wildcard-paths = true
+
+[sources]
+# Only crates.io; no git dependencies or other registries.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

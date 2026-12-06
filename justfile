@@ -40,6 +40,10 @@ lint:
 fmt:
     cargo fmt
 
+# 依存の脆弱性、ライセンス、取得元を確かめる(deny.toml。初回は RustSec の DB を取得する)
+deny:
+    cargo deny check
+
 # テストとリンタをまとめて実行する(commit の前に)
 check: test lint
 

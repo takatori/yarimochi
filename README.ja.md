@@ -101,6 +101,7 @@ just serve       # http://127.0.0.1:8080 を開く
 ```bash
 just storage     # ./sample_db のファイルを種類ごとに集計する
 just check       # テスト、clippy、rustfmt
+just deny        # 依存の脆弱性、ライセンス、取得元(cargo-deny)
 ```
 
 画面には認証がないので、`127.0.0.1` 以外では待ち受けないでください。

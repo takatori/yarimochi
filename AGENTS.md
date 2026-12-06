@@ -28,7 +28,7 @@ Rust のサーバーと、ビルド工程のない HTML / JS の画面ででき�
 ## 決まりごと
 
 - 読み取り専用にする。対象のデータセットに書き込むコードを入れず、サーバーは `127.0.0.1` だけで待ち受ける。
-- lance 系クレートはサンプルを書く pylance とバージョンをそろえて `=15.0.0` に固定する。上げるときはテストを通してから上げる。
+- lance 系クレートはサンプルを書く pylance とバージョンをそろえて `=15.0.0` に固定する。上げるときはテストを通してから上げ、`deny.toml` の無視している advisory も見直す。
 - 画面の数値は実データから求める。実寸が分からない部分を描くときは、模式図であることを示す。
 - Lance / LanceDB の用語は、画面でも英語のまま書く(manifest、fragment、page、bitpacking など)。説明の文は日本語で書く。
 - 図の線は直線か直角に曲がる線だけにする。文章で説明せず、位置、大きさ、入れ子で伝える。見た目は暗い背景、角丸なし、細い罫線、等幅のラベル、朱色 1 色の強調にそろえる。
@@ -36,7 +36,7 @@ Rust のサーバーと、ビルド工程のない HTML / JS の画面ででき�
 
 ## 完了の確認
 
-- `just check` を通す。JS を変えたら `node --check crates/yarimochi/static/app.js` も通す。
+- `just check` を通す。依存を変えたら `just deny` も通す。CI(`.github/workflows/ci.yml`)は、この 2 つと workflow の監査(zizmor)を実行する。JS を変えたら `node --check crates/yarimochi/static/app.js` も通す。
 - 画面を変えたら、サンプル(`sample_db/demo.lance`)で表示し、スクリーンショットを目で確かめる。
 - inspect 層の関数を足したら、テストの中で lance を使って小さなデータセットを作り、それに対して確かめる。
 - 決定事項や残りの作業が変わったら `docs/handover.md` を、lance について新しく分かったことは `docs/api-notes.md` を直す。
