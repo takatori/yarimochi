@@ -11,7 +11,6 @@
 <p align="center">
   <img src="https://img.shields.io/badge/rust-1.100-dea584" alt="Rust 1.100">
   <img src="https://img.shields.io/badge/lance-15.0.0-ff5a36" alt="lance 15.0.0">
-  <img src="https://img.shields.io/badge/mode-read--only-7fd6ae" alt="read-only">
   <img src="https://img.shields.io/badge/status-v0.1%20in%20progress-8b939e" alt="status: v0.1 in progress">
 </p>
 
