@@ -120,3 +120,21 @@ cargo run -p yarimochi-core --example probe_file -- ./sample_db/demo.lance [frag
 - `id = 60000`(全カラムを返す)は、BTree の page_lookup と page_data の 6 回のあと、deletion file を 1 回、data file を 30 回以上読み、1 行に 43 回 3.2 MB を読んだ。返すカラムを絞れば大きく減るはず(未確認)。
 - `price > 99`(index なし)は、deletion file 4 個のあと、全 fragment の data file を読み、169 回 54.7 MB だった。plan は ProjectionExec の下に LanceRead が 2 段(filter に使うカラムを先に読み、残りのカラムを後から読む)。
 
+## Query のビューの実装で分かったこと(15.0.0)
+
+- `Scanner::analyze_plan` は plan を実行し、node ごとの metrics を付けた文字列を返す。読み取りの記録をこの実行の前後で区切れば、plan と読み取りが同じ実行のものになる。
+- 読み取りの記録は `IOTracker` の `IoStats.requests` で取る。lance-io の `test-util` フィーチャーが要るので、yarimochi-core の通常の依存で有効にしている。
+- object store のパスは絶対パス(先頭の `/` なし)。データセットのルートを `canonicalize` してから引くと、相対パスに直せる。
+- IVF の `index.idx` は重心を global buffer に持ち、その global buffer はファイルの先頭にある。範囲を section で引くと data に見えるので、global buffer を先に調べる。
+- `index_statistics` は IVF の partition ごとの行数と sub index の設定(HNSW なら level_offsets、entry_point、SQ の範囲)を返す。重心(`centroids`)と `uri`(絶対パス)も入るので、画面に返す前に落とす。
+- HNSW の level ごとの node 数は、index.idx の schema metadata `lance:hnsw` にもある(partition ごとの JSON の配列)。
+
+## Index Structure の図の材料(15.0.0)
+
+- Bitmap と LabelList の `bitmaps` 列は、`RowAddrTreeMap::serialize_into`(lance-select の `mask.rs`)の形。先頭が fragment の数(u32)、続いて fragment ごとに番号(u32)、バイト数(u32)、roaring bitmap。バイト数 0 は fragment 全体を表す。行数は `roaring::RoaringBitmap::deserialize_from(..).len()` で取る。
+- Inverted の `part_N_tokens.lance` の `_token_fst_bytes` は `fst::Map` のバイト列で、token から token id を引く。`part_N_invert.lance` は token id の順に 1 行ずつ並ぶ。`_posting` と `_impacts` は LargeBinary のリストで、リストの長さが block の数。
+- IVF の auxiliary.idx は partition の順に行が並ぶ。partition の行数は `index_statistics` の `partitions[].size`。`lance:ivf` の値は IVF の情報を持つ global buffer の番号で、index.idx ではそれが centroids(demo では 64 × 128 × f32 = 32,924 B)。PQ の codebook は `storage_metadata` の `codebook_position` の global buffer。
+- IVF_HNSW の index.idx は partition ごとに行が並び、partition の中は level 0 から順。partition ごとの `level_offsets` と `entry_point` は schema metadata の `lance:hnsw`(JSON 文字列の配列)。
+- BTree の page_data は `batch_size`(page_lookup の metadata、既定 4096)行ごとに 1 page。`ids` の上位 32 bit が fragment の番号。
+- MatchQuery の plan の引数には index の名前が出ない(`column=text, query=[compact], tokenized_query=[("compact", 0)]`)。Query のビューは、名前が出ないときは query の段階で読んだ index のファイルから使った index を決める。
+

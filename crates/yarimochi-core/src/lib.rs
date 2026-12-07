@@ -10,13 +10,19 @@
 //! - [`map`]: the fragments x columns grid of a version, in one call.
 //! - [`files`]: one data file's byte layout, page encodings and column sizes.
 //! - [`encodings`]: page encodings parsed into a tree and classified.
+//! - [`query`]: runs one query with every read recorded, with its plan.
+//! - [`indexes`]: one index: its files, their layouts and rows, lance's statistics.
+//! - [`index_figure`]: per-type numbers for the index figure, read from the index files.
 
 pub mod columns;
 pub mod dataset;
 pub mod encodings;
 pub mod error;
 pub mod files;
+pub mod index_figure;
+pub mod indexes;
 pub mod map;
+pub mod query;
 pub mod storage;
 
 pub use error::{Error, Result};

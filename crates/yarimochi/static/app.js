@@ -17,8 +17,8 @@ const MENU = [
   ['Table Format', [['frag', '', 'Fragments', 'フラグメント'], [null, '', 'Versions', 'バージョンとコミット'],
     [null, '', 'Deletion Files', '削除ファイル、更新と upsert'], [null, '', 'Row IDs', '行 ID と行アドレス']]],
   ['File Format', [['file', '', 'Data Files', 'データファイル'], ['col', '', 'Columns', 'カラム']]],
-  ['Indices', [['idx', '', 'Indices', 'インデックスの一覧'], [null, '', 'Index Structure', '種別ごとの構造図']]],
-  ['Operations', [[null, '', 'Query', '検索の流れ'], [null, '', 'Optimize', 'optimize の仕組み'], [null, '', 'I/O', 'I/O の計測']]],
+  ['Indices', [['idx', '', 'Indices', 'インデックスの一覧'], ['index', '', 'Index Structure', '種別ごとの構造図']]],
+  ['Operations', [['query', '', 'Query', '検索の流れ'], [null, '', 'Optimize', 'optimize の仕組み'], [null, '', 'I/O', 'I/O の計測']]],
 ];
 
 const KIND_LABEL = {
@@ -37,7 +37,13 @@ const KIND_DIR = {
 // Operation names as lance's transaction files spell them (Append, Delete, CreateIndex, ...).
 const opLabel = (op, short = false) => op || (short ? '–' : 'no transaction file');
 
+import { indexStructure, queryPage } from './ixfig.js';
+
 // ---------------------------------------------------------------- helpers
+// Colours live in app.css (:root) and DESIGN.md. SVG attributes cannot use var(), so the
+// figures read the computed values once at start-up.
+const rootStyle = getComputedStyle(document.documentElement);
+const cv = (name) => rootStyle.getPropertyValue(name).trim();
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const int = (n) => (n == null ? '–' : Number(n).toLocaleString('en-US'));
 function bytes(n) {
@@ -114,7 +120,7 @@ async function render() {
   const seq = ++renderSeq;
   versionCache.clear();
   const lens = kind === '' ? params.get('lens') || '' : '';
-  const view = { '': lens === 'size' ? capacity : tableMap, frag: fragmentView, file: fileView, col: id ? columnView : columnList, idx: indexList }[kind];
+  const view = { '': lens === 'size' ? capacity : tableMap, frag: fragmentView, file: fileView, col: id ? columnView : columnList, idx: indexList, index: indexView, query: queryView }[kind];
   let vs = null, out;
   try {
     vs = await versionList(ds);
@@ -140,7 +146,8 @@ function chrome(ds, vs, params, lens, trail) {
     </div>`).join('');
   const cur = Number(params.get('v') || vs?.latest);
   const base = lens === 'diff' ? diffBase(vs, cur, params) : null;
-  const versioned = at !== 'file' && lens !== 'size';
+  // Index files never change, so Index Structure has no version strip either.
+  const versioned = at !== 'file' && at !== 'index' && at !== 'query' && lens !== 'size';
   const crumbs = [[ds, to('', '', { v: null })], ...(vs && versioned ? [[`v${cur}`, to()]] : []), ...trail];
   document.getElementById('crumbs').innerHTML = crumbs.map(([label, href], i) =>
     `<a href="${href}"${i === crumbs.length - 1 ? ' aria-current="page"' : ''}>${esc(label)}</a>`).join('<span>/</span>');
@@ -177,7 +184,7 @@ function tile(label, value, sub) {
 // columns it holds; an index is the bar on the left edge of the cells it covers.
 const MAP_ROWS = 40;
 const STRUCT = { 'mini-block': 'mini', 'full-zip': 'full-zip', constant: 'const', blob: 'blob' };
-const C_DEL = '#ff8f8f', C_ACC = '#ff5a36', C_MAN = '#8b94a1';
+const C_DEL = cv('--deletion'), C_ACC = cv('--accent'), C_MAN = cv('--manifest');
 
 async function tableMap(ds, params) {
   const v = params.get('v');
@@ -238,7 +245,7 @@ function mapFigure(o, M, S, added) {
   out.push(sText(9, 17, 'manifest', { bold: true }));
   out.push(sText(9, 32, `v${M.version} · format ${o.file_format}`, { size: 10, color: MUTE, mono: true }));
   out.push(link(to('col'), 'Columns', `<rect x="4" y="38" width="${HX - 12}" height="16" fill="transparent"/>${sText(9, 50, `schema · ${cols.length} columns →`, { size: 10, color: MUTE, mono: true })}`));
-  if (o.indices.length) out.push(sText(9, 66, `indices ${o.indices.length}`, { size: 10, color: '#c9b9ff', mono: true }));
+  if (o.indices.length) out.push(sText(9, 66, `indices ${o.indices.length}`, { size: 10, color: TXT.index, mono: true }));
   cols.forEach((c, i) => {
     const x = HX + i * cw;
     const name = c.length * 6 > cw - 2 ? `${c.slice(0, Math.floor((cw - 10) / 6))}…` : c;
@@ -248,7 +255,7 @@ function mapFigure(o, M, S, added) {
       const fresh = ixs.some(newIndex);
       const label = ixs[0].index_type + (ixs.length > 1 ? ` +${ixs.length - 1}` : '');
       out.push(`<g${dim(fresh)}><title>${esc(ixs.map((ix) => `${ix.name} · ${ix.index_type} · ${int(ix.rows_indexed)} 行 · fragments ${ix.fragments.map((f) => `#${f}`).join(' ') || '–'}${ix.unindexed_fragments.length ? ` · unindexed ${ix.unindexed_fragments.map((f) => `#${f}`).join(' ')}` : ''}`).join('\n'))}</title>
-        ${sRect(x + 1, 58, cw - 2, 14, fresh && added ? C_ACC : COL.dict, { fill: 0.16 })}${sText(x + cw / 2, 69, tw(label, 9) > cw - 4 ? `${label.slice(0, Math.floor((cw - 10) / 5.6))}…` : label, { size: 9, color: '#c9b9ff', anchor: 'middle', mono: true })}</g>`);
+        ${sRect(x + 1, 58, cw - 2, 14, fresh && added ? C_ACC : COL.index, { fill: 0.16 })}${sText(x + cw / 2, 69, tw(label, 9) > cw - 4 ? `${label.slice(0, Math.floor((cw - 10) / 5.6))}…` : label, { size: 9, color: TXT.index, anchor: 'middle', mono: true })}</g>`);
     }
   });
 
@@ -292,7 +299,7 @@ function mapFigure(o, M, S, added) {
         const empty = c.structures.length === 1 && c.structures[0] === 'constant';
         const label = (c.structures.map((s) => STRUCT[s] ?? s).join('/') || '?') + (c.pages > 1 ? ` ×${c.pages}` : '');
         const bars = indexOf(c.column).map((ix, k) => (ix.fragments.includes(f.id)
-          ? `<rect x="${x + 5 + k * 4}" y="${y + 18}" width="3" height="${H - 24}" fill="${COL.dict}"/>`
+          ? `<rect x="${x + 5 + k * 4}" y="${y + 18}" width="3" height="${H - 24}" fill="${COL.index}"/>`
           : ix.unindexed_fragments.includes(f.id) && !added ? `<rect x="${x + 5.5 + k * 4}" y="${y + 18.5}" width="2" height="${H - 25}" fill="none" stroke="${C_ACC}"/>` : '')).join('');
         g.push(link(to('col', c.column, { frag: f.id }), `${c.column} · #${f.id} · ${c.structures.join(', ')}${c.compression.length ? ` · ${c.compression.join(', ')}` : ''} · ${c.pages} pages · ${int(c.bytes)} B`,
           `${sRect(x + 5, y + 18, cw - 10, H - 24, empty ? LINE : COL.data, { fill: empty ? 0 : 0.2 })}${bars}
@@ -361,12 +368,12 @@ function drawTreemap(ds) {
     const out = [];
     squarify(groups, { x: 0, y: 0, w: W, h: H }).forEach(({ item: g, rect }) => {
       const labelled = rect.h > 60 && rect.w > 90;
-      if (labelled) out.push(`<div class="lbl" style="position:absolute;left:${rect.x + 4}px;top:${rect.y}px;width:${Math.max(rect.w - 8, 0)}px;white-space:nowrap;overflow:hidden;color:#c9ced6">${esc(g.label)} · ${bytes(g.value)}</div>`);
+      if (labelled) out.push(`<div class="lbl" style="position:absolute;left:${rect.x + 4}px;top:${rect.y}px;width:${Math.max(rect.w - 8, 0)}px;white-space:nowrap;overflow:hidden;color:var(--ink)">${esc(g.label)} · ${bytes(g.value)}</div>`);
       const top = labelled ? 18 : 0;
       const inner = { x: rect.x, y: rect.y + top, w: rect.w, h: Math.max(rect.h - top, 0) };
       squarify(g.children, inner).forEach(({ item: f, rect: r }) => {
         const big = r.w > 70 && r.h > 34;
-        out.push(`<div class="cell k-${f.kind}" data-path="${esc(f.path)}" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;${f.referenced ? '' : 'border:1px dashed #8b939e;opacity:.6'}" title="${esc(f.path)} ${bytes(f.bytes)}">
+        out.push(`<div class="cell k-${f.kind}" data-path="${esc(f.path)}" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;${f.referenced ? '' : 'border:1px dashed var(--muted);opacity:.6'}" title="${esc(f.path)} ${bytes(f.bytes)}">
           ${big ? `<div style="font-weight:500">${esc(cellLabel(f))}</div><div>${bytes(f.bytes)}</div>` : ''}</div>`);
       });
     });
@@ -417,7 +424,7 @@ function showFile(ds, f) {
       <dt>サイズ</dt><dd class="mono">${bytes(f.bytes)}(${int(f.bytes)} バイト)</dd>
       ${f.fragment != null ? `<dt>fragment</dt><dd class="mono"><a href="${to('frag', f.fragment)}">#${f.fragment}</a></dd>` : ''}
       ${f.index ? `<dt>index</dt><dd class="mono">${esc(f.index)}</dd>` : ''}
-      ${f.kind === 'data' && f.referenced ? `<dd><a href="${to('file', f.path)}" style="display:flex;justify-content:space-between;padding:12px 14px;background:var(--accent);color:var(--bg);font-weight:600;text-decoration:none">ファイルを開く <span aria-hidden="true">→</span></a></dd>` : ''}
+      ${f.kind === 'data' && f.referenced ? `<dd><a href="${to('file', f.path)}" style="display:flex;justify-content:space-between;padding:12px 14px;border:1px solid var(--ink);color:var(--text);font-weight:600;text-decoration:none">ファイルを開く <span aria-hidden="true">→</span></a></dd>` : ''}
       <dt>最新バージョンからの参照</dt><dd>${f.referenced ? 'あり' : ['data', 'deletion', 'index'].includes(f.kind) ? '<span class="rm">なし(古いバージョンだけが使う)</span>' : '–'}</dd>
     </dl>`;
 }
@@ -489,7 +496,7 @@ async function fragmentView(ds, params, id) {
     </table></div>
     ${o.indices.length ? `<dl style="margin-top:14px">
       <dt>indexed by</dt><dd>${covering.map((ix) => `<span class="pill" title="${esc(ix.index_type)} · ${esc(ix.columns.join(', '))}">${esc(ix.name)}</span>`).join('') || '–'}</dd>
-      ${missing.length ? `<dt>unindexed by</dt><dd>${missing.map((ix) => `<span class="pill acc" title="${esc(ix.index_type)} · ${esc(ix.columns.join(', '))}">${esc(ix.name)}</span>`).join('')}</dd>` : ''}
+      ${missing.length ? `<dt>unindexed by</dt><dd>${missing.map((ix) => `<span class="pill warn" title="${esc(ix.index_type)} · ${esc(ix.columns.join(', '))}">${esc(ix.name)}</span>`).join('')}</dd>` : ''}
     </dl>` : ''}
   </section>
   ${raw(f)}`;
@@ -498,12 +505,12 @@ async function fragmentView(ds, params, id) {
 
 // ---------------------------------------------------------------- data file: how a reader walks it
 const SECTION = {
-  global_buffers: ['', 'global buffers', '#7fd6ae'],
-  column_metadata: ['03', 'column metadata', '#7fd3e6'],
-  cmo_table: ['02', 'CMO', '#eec77a'],
-  gbo_table: ['02', 'GBO', '#eec77a'],
-  footer: ['01', 'footer', 'var(--accent)'],
-  padding: ['', 'padding', '#2a2f36'],
+  global_buffers: ['', 'global buffers', 'var(--aux)'],
+  column_metadata: ['03', 'column metadata', 'var(--meta)'],
+  cmo_table: ['02', 'CMO', 'var(--toc)'],
+  gbo_table: ['02', 'GBO', 'var(--toc)'],
+  footer: ['01', 'footer', 'var(--toc)'],
+  padding: ['', 'padding', 'var(--other-chip-bg)'],
 };
 // The select at the top of the fragment and data file screens.
 function bindPick(kind) {
@@ -550,7 +557,7 @@ async function fileView(ds, params, id) {
   </section>
 
   <section class="sec">
-    ${secHead('01', 'var(--accent)', 'footer', `@ ${int(F.offset)} · 40 B`, '読み手が最初に読む場所です。ファイル末尾の固定長 40 バイトで、ほかの領域の位置と、カラム数、format の版、マジックバイト LANC を持ちます。')}
+    ${secHead('01', 'var(--toc)', 'footer', `@ ${int(F.offset)} · 40 B`, '読み手が最初に読む場所です。ファイル末尾の固定長 40 バイトで、ほかの領域の位置と、カラム数、format の版、マジックバイト LANC を持ちます。')}
     <div class="sb cells">
       <div class="c"><span class="tag">A</span>u64 · ${int(F.column_meta_start)} → 03</div>
       <div class="c"><span class="tag">B</span>u64 · ${int(F.cmo_table_offset)} → CMO</div>
@@ -558,16 +565,16 @@ async function fileView(ds, params, id) {
       <div class="c">u32 · global buffers ${F.num_global_buffers}</div>
       <div class="c">u32 · columns ${F.num_columns}</div>
       <div class="c">u16 × 2 · v${F.major_version}.${F.minor_version}</div>
-      <div class="c" style="color:var(--accent)">${esc(F.magic)}</div>
+      <div class="c" style="color:var(--toc)">${esc(F.magic)}</div>
     </div>
   </section>
 
   <section class="sec">
-    ${secHead('02', '#eec77a', 'offset tables', `CMO @ ${int(F.cmo_table_offset)} · GBO @ ${int(F.gbo_table_offset)}`, 'column metadata(CMO)と global buffer(GBO)がどこにあるかを並べた表です。1 行 16 バイト(位置とサイズ)。欲しいカラムの行だけを引けば、そのカラムのメタデータ(03)へ直接飛べます。行をクリックすると、そのカラムの保存のしかたを開きます。')}
+    ${secHead('02', 'var(--toc)', 'offset tables', `CMO @ ${int(F.cmo_table_offset)} · GBO @ ${int(F.gbo_table_offset)}`, 'column metadata(CMO)と global buffer(GBO)がどこにあるかを並べた表です。1 行 16 バイト(位置とサイズ)。欲しいカラムの行だけを引けば、そのカラムのメタデータ(03)へ直接飛べます。行をクリックすると、そのカラムの保存のしかたを開きます。')}
     <div class="sb split">
       <div class="main"><div class="lbl"><span class="tag">B</span>CMO · ${L.column_metadata.length} 行 × 16 B → 03 column metadata</div>
         <div class="tbl"><table><tr><th>column</th><th>型</th><th class="num">位置</th><th class="num">サイズ</th><th class="num">pages</th><th class="num">データ</th><th></th></tr>
-        ${L.column_metadata.map((r, i) => `<tr class="click" onclick="location.hash='${colHref(i)}'"><td class="mono">${i} ${esc(L.columns[i]?.field)}</td><td class="mono muted" style="font-size:12px">${esc(L.columns[i]?.data_type)}</td><td class="num">${int(r.position)}</td><td class="num">${int(r.size)}</td><td class="num">${int(L.columns[i]?.pages.length)}</td><td class="num">${bytes(L.columns[i]?.data_bytes)}</td><td class="num" style="color:var(--accent)">→</td></tr>`).join('')}
+        ${L.column_metadata.map((r, i) => `<tr class="click" onclick="location.hash='${colHref(i)}'"><td class="mono">${i} ${esc(L.columns[i]?.field)}</td><td class="mono muted" style="font-size:12px">${esc(L.columns[i]?.data_type)}</td><td class="num">${int(r.position)}</td><td class="num">${int(r.size)}</td><td class="num">${int(L.columns[i]?.pages.length)}</td><td class="num">${bytes(L.columns[i]?.data_bytes)}</td><td class="num" style="color:var(--soft)">→</td></tr>`).join('')}
         </table></div></div>
       <aside style="padding:0"><div class="lbl"><span class="tag">C</span>GBO · ${L.global_buffers.length} 行 × 16 B</div>
         <div class="tbl"><table><tr><th>global buffer</th><th class="num">位置</th><th class="num">サイズ</th></tr>
@@ -585,7 +592,7 @@ function encTree(n) {
   const params = Object.entries(n.params).filter(([k]) => !['layers', 'num_buffers', 'has_large_chunk', 'repetition_index_depth', 'num_rep_values', 'num_def_values'].includes(k));
   return `<div class="enc">
     <div><span class="lbl">${esc(n.role ?? '')}</span> <b class="mono">${esc(n.name)}</b>
-      ${params.map(([k, v]) => `<span class="lbl" style="margin-left:8px">${esc(k)}=<span style="color:#dfe3e8">${esc(v)}</span></span>`).join('')}</div>
+      ${params.map(([k, v]) => `<span class="lbl" style="margin-left:8px">${esc(k)}=<span style="color:var(--ink)">${esc(v)}</span></span>`).join('')}</div>
     ${n.children.map(encTree).join('')}
   </div>`;
 }
@@ -593,7 +600,9 @@ function encTree(n) {
 
 // ---------------------------------------------------------------- how one page is stored
 // Buffer roles come from the server (files.rs, PageBuffer::role): [name, hover text, colour].
-const COL = { data: '#4d9fff', dict: '#a88bff', toc: '#eec77a', aux: '#7fd6ae', meta: '#7fd3e6', none: '#56646f' };
+const COL = { data: cv('--data'), index: cv('--index'), dict: cv('--dict'), toc: cv('--toc'), aux: cv('--aux'), meta: cv('--meta'), none: cv('--other') };
+// Text on the dark background: the -ink variant of a meaning colour, never the colour itself.
+const TXT = { data: cv('--data-ink'), index: cv('--index-ink'), dict: cv('--dict-ink'), aux: cv('--aux-ink'), none: cv('--other-ink'), muted: cv('--muted') };
 const ROLE = {
   miniblock_meta: ['miniblock meta', '各 chunk のサイズと値の数の一覧。読み手はここを見て、必要な chunk だけを読む', COL.toc],
   miniblock_data: ['miniblock data', '値と rep・def を、chunk ごとにまとめたもの', COL.data],
@@ -674,7 +683,7 @@ function pageSentence(p) {
 // right-angled polyline. Every number comes from the file. Widths inside a block
 // are unknown, so those boxes are dashed.
 const W = 1000, PAD = 6, GAP = 4;
-const INK = '#dfe3e8', MUTE = '#a3abb6', LINE = '#3a4049';
+const INK = cv('--ink'), MUTE = cv('--soft'), LINE = cv('--line');
 // Rough text width: full-width characters take `size`, the rest about 0.62 of it.
 const tw = (s, size) => [...String(s ?? '')].reduce((a, ch) => a + (ch.charCodeAt(0) > 0xff ? size : size * 0.62), 0);
 const sRect = (x, y, w, h, color, { fill = 0.1, dash = false } = {}) =>
@@ -685,7 +694,7 @@ const sGroup = (title, body) => `<g${title ? ` data-tip="${esc(title)}"` : ''}>$
 // A connector made of horizontal and vertical segments only, ending in an arrowhead.
 const sElbow = (pts, color) =>
   `<polyline points="${pts.map((q) => q.join(',')).join(' ')}" fill="none" stroke="${color}" stroke-width="1.2" marker-end="url(#ah)"/>`;
-const svg = (h, body, w = W) => `<svg class="pdia" viewBox="0 0 ${w} ${h}" role="img"><defs><marker id="ah" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#a88bff"/></marker></defs>${body}</svg>`;
+const svg = (h, body, w = W) => `<svg class="pdia" viewBox="0 0 ${w} ${h}" role="img"><defs><marker id="ah" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="${COL.dict}"/></marker></defs>${body}</svg>`;
 
 // Splits `width` in proportion to `sizes`.
 function split(sizes, x, width, gap = GAP) {
@@ -866,13 +875,13 @@ function pageFigure(p, dataType) {
 
   // What goes inside the open block or row.
   const parts = [];
-  const TINT = { [COL.aux]: '#a9e5c8', [COL.data]: '#9cc6ff' };
+  const TINT = { [COL.aux]: TXT.aux, [COL.data]: TXT.data };
   const lanePart = (n, label, tip, color) => parts.push({ label, tip, color, ink: TINT[color], box: encBox(n) });
-  if (mini) parts.push({ label: 'header', tip: 'chunk の先頭。中の区画のサイズが入る', color: '#8b939e', ink: MUTE });
+  if (mini) parts.push({ label: 'header', tip: 'chunk の先頭。中の区画のサイズが入る', color: TXT.muted, ink: MUTE });
   if (rep) lanePart(rep, 'rep', 'リストの境界。どこで新しいリストが始まるか', COL.aux);
-  else if (full && Number(P.bits_rep)) parts.push({ label: 'rep', sub: `${P.bits_rep} bit`, tip: 'リストの境界', color: COL.aux, ink: '#a9e5c8' });
+  else if (full && Number(P.bits_rep)) parts.push({ label: 'rep', sub: `${P.bits_rep} bit`, tip: 'リストの境界', color: COL.aux, ink: TXT.aux });
   if (def) lanePart(def, 'def', 'null や空のリストがどこにあるか', COL.aux);
-  else if (full && Number(P.bits_def)) parts.push({ label: 'def', sub: `${P.bits_def} bit`, tip: 'null と空の位置', color: COL.aux, ink: '#a9e5c8' });
+  else if (full && Number(P.bits_def)) parts.push({ label: 'def', sub: `${P.bits_def} bit`, tip: 'null と空の位置', color: COL.aux, ink: TXT.aux });
   if (val) lanePart(val, 'values', dict ? '各要素の値。dictionary の番号' : '各行の値', COL.data);
   const dictBox = dict ? encBox(dict) : null;
   const solo = full && parts.length === 1 ? parts[0].box : null;
@@ -937,7 +946,7 @@ function pageFigure(p, dataType) {
     // The page is empty; the value sits in the column metadata.
     if (!bufs.length) {
       o.push(sGroup('data page には buffer がない', `${sRect(0, y, pageW, boxHt, COL.none, { fill: 0 })}
-        ${sText(9, y + 18, 'data page', { bold: true, color: MUTE })}${sText(pageW / 2, y + 55, '0 B', { size: 16, color: '#ff5a36', anchor: 'middle', mono: true })}`));
+        ${sText(9, y + 18, 'data page', { bold: true, color: MUTE })}${sText(pageW / 2, y + 55, '0 B', { size: 16, color: TXT.none, anchor: 'middle', mono: true })}`));
     }
     const v = constantValue(p, dataType);
     const mx = pageW + 16, cellText = v ? v.hex : 'null', cw = tw(cellText, 12) + 24;
@@ -957,11 +966,11 @@ function pageFigure(p, dataType) {
   if (dict && db && vp?.x != null) {
     const x0 = vp.x + vp.w / 2, x1 = db.x + db.w / 2, yE = h + 16;
     o.push(sGroup('値は dictionary の番号。番号で dictionary を引くと元の値になる',
-      `${sElbow([[x0, yIn + innerH - PAD], [x0, yE], [x1, yE], [x1, h + 1]], COL.dict)}${sText((x0 + x1) / 2, yE - 4, 'code', { size: 10.5, color: '#c9b9ff', anchor: 'middle' })}`));
+      `${sElbow([[x0, yIn + innerH - PAD], [x0, yE], [x1, yE], [x1, h + 1]], COL.dict)}${sText((x0 + x1) / 2, yE - 4, 'code', { size: 10.5, color: TXT.dict, anchor: 'middle' })}`));
     h = yE;
   }
   if (dashed) {
-    o.push(sGroup(SCHEMATIC, `<line x1="0" y1="${h + 12}" x2="22" y2="${h + 12}" stroke="${MUTE}" stroke-dasharray="4 3"/>${sText(28, h + 16, '幅は模式', { size: 10.5, color: '#8b939e', mono: true })}`));
+    o.push(sGroup(SCHEMATIC, `<line x1="0" y1="${h + 12}" x2="22" y2="${h + 12}" stroke="${MUTE}" stroke-dasharray="4 3"/>${sText(28, h + 16, '幅は模式', { size: 10.5, color: TXT.muted, mono: true })}`));
     h += 14;
   }
   return svg(h + 6, o.join(''));
@@ -984,13 +993,13 @@ function encPage(p, dataType) {
 // ---------------------------------------------------------------- indices
 // Coverage in one line: "5 / 6 fragments · unindexed #5".
 const coverage = (ix, total) => `${ix.fragments.length} / ${total} fragments${ix.unindexed_fragments.length
-  ? ` · <span class="rm">unindexed ${ix.unindexed_fragments.map((f) => `#${f}`).join(' ')}</span>` : ''}`;
+  ? ` · <span class="warn">unindexed ${ix.unindexed_fragments.map((f) => `#${f}`).join(' ')}</span>` : ''}`;
 
 async function indexList(ds, params) {
   const o = await dsApi(ds, '', { version: params.get('v') });
   const rows = o.indices.map((ix) => `
       <tr>
-        <td class="mono">${esc(ix.name)}</td>
+        <td class="mono"><a href="${to('index', ix.name)}">${esc(ix.name)}</a></td>
         <td><span class="pill">${esc(ix.index_type)}</span></td>
         <td class="mono">${ix.columns.map((c) => `<a href="${to('col', c)}">${esc(c)}</a>`).join(', ')}</td>
         <td class="mono" data-tip="${esc(`この index を作った(最後に更新した)ときの dataset version。index を足した commit はこれより後のバージョンになる${ix.created_at ? `。created_at ${when(ix.created_at)}` : ''}`)}">v${ix.dataset_version}</td>
@@ -1012,6 +1021,11 @@ async function indexList(ds, params) {
   ${raw(o.indices)}`;
   return { html, trail: [['Indices', to('idx')]] };
 }
+
+// ---------------------------------------------------------------- index structure, query
+// Both live in ixfig.js; they get the helpers they need from here.
+const indexView = (ds, params, name) => indexStructure({ ds, params, name, dsApi, to, raw });
+const queryView = (ds, params) => queryPage({ ds, params, dsApi, to, raw, tip });
 
 // ---------------------------------------------------------------- columns
 const SCHEME_NOTE = {
@@ -1093,7 +1107,7 @@ async function columnList(ds, params) {
           <td>${mixLabel(c)}</td>
           <td class="num">${bytes(c.raw_bytes)}</td><td class="num">${bytes(c.disk_bytes)}</td>
           <td class="num">${c.ratio == null ? '<span class="muted">∞</span>' : `${c.ratio.toFixed(2)}×`}</td>
-          <td><div style="height:8px;background:var(--accent);width:${c.ratio == null ? 100 : Math.min(100, (100 * Math.log1p(c.ratio)) / Math.log1p(maxRatio))}%"></div></td></tr>`).join('')}
+          <td><div style="height:8px;background:var(--data);width:${c.ratio == null ? 100 : Math.min(100, (100 * Math.log1p(c.ratio)) / Math.log1p(maxRatio))}%"></div></td></tr>`).join('')}
     </table></div>
   </section>
   ${raw(S)}`;

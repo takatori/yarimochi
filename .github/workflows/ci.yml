@@ -29,8 +29,10 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: just check
         run: nix develop --command just check
-      - name: node --check app.js
-        run: node --check crates/yarimochi/static/app.js
+      - name: node --check
+        run: |
+          node --check crates/yarimochi/static/app.js
+          node --check crates/yarimochi/static/ixfig.js
 
   deny:
     name: cargo deny

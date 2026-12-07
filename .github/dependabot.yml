@@ -21,6 +21,8 @@ updates:
       # Pinned to the pylance version that writes the sample (docs/handover.md);
       # upgraded by hand together with the sample.
       - dependency-name: "lance*"
+      # Must stay on the version lance-io uses.
+      - dependency-name: "object_store"
     groups:
       cargo:
         patterns: ["*"]

@@ -16,7 +16,7 @@ Rust のサーバーと、ビルド工程のない HTML / JS の画面ででき�
 | --- | --- |
 | `crates/yarimochi-core/` | inspect 層。lance を読むコードはここにだけ置く。HTTP を知らない |
 | `crates/yarimochi/` | CLI(clap)とサーバー(axum) |
-| `crates/yarimochi/static/` | 画面の HTML、CSS、JS。`include_str!` でバイナリに埋め込む |
+| `crates/yarimochi/static/` | 画面の HTML、CSS、JS。`include_str!` でバイナリに埋め込む。Index Structure と Query の図は `ixfig.js` |
 | `docker/sample/`、`compose.yaml` | サンプルの LanceDB を作るコンテナ |
 
 ## 開発環境とコマンド
@@ -31,12 +31,13 @@ Rust のサーバーと、ビルド工程のない HTML / JS の画面ででき�
 - lance 系クレートはサンプルを書く pylance とバージョンをそろえて `=15.0.0` に固定する。上げるときはテストを通してから上げ、`deny.toml` の無視している advisory も見直す。
 - 画面の数値は実データから求める。実寸が分からない部分を描くときは、模式図であることを示す。
 - Lance / LanceDB の用語は、画面でも英語のまま書く(manifest、fragment、page、bitpacking など)。説明の文は日本語で書く。
+- 色、文字、線、用語は `DESIGN.md` にそろえる。色は CSS 変数を使い、16 進の値を直書きしない。
 - 図の線は直線か直角に曲がる線だけにする。文章で説明せず、位置、大きさ、入れ子で伝える。見た目は暗い背景、角丸なし、細い罫線、等幅のラベル、朱色 1 色の強調にそろえる。
 - 地図を最初の画面にして、フラグメント、データファイル、カラムへ降りる構成にする。全画面に場所(パンくず)を置き、バージョンで中身が変わる画面(Map、Fragments、Columns)にはバージョンの帯を置く。サイドメニューも残す。
 
 ## 完了の確認
 
-- `just check` を通す。依存を変えたら `just deny` も通す。CI(`.github/workflows/ci.yml`)は、この 2 つと workflow の監査(zizmor)を実行する。JS を変えたら `node --check crates/yarimochi/static/app.js` も通す。
+- `just check` を通す。依存を変えたら `just deny` も通す。CI(`.github/workflows/ci.yml`)は、この 2 つと workflow の監査(zizmor)を実行する。JS を変えたら `node --check` を `app.js` と `ixfig.js` に通す。
 - 画面を変えたら、サンプル(`sample_db/demo.lance`)で表示し、スクリーンショットを目で確かめる。
 - inspect 層の関数を足したら、テストの中で lance を使って小さなデータセットを作り、それに対して確かめる。
 - 決定事項や残りの作業が変わったら `docs/handover.md` を、lance について新しく分かったことは `docs/api-notes.md` を直す。

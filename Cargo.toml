@@ -15,6 +15,14 @@ lance = "=15.0.0"
 lance-file = "=15.0.0"
 lance-io = "=15.0.0"
 lance-index = "=15.0.0"
+lance-core = "=15.0.0"
+lance-encoding = "=15.0.0"
+# Same version as lance-io uses; for object paths.
+object_store = "0.14.2"
+# Index internals: the token FST of a full-text index and the roaring bitmaps
+# of a Bitmap index, same versions as lance-index uses.
+fst = "0.4.7"
+roaring = "0.11.5"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

@@ -5,6 +5,7 @@ use axum::response::IntoResponse;
 
 const INDEX_HTML: &str = include_str!("../static/index.html");
 const APP_JS: &str = include_str!("../static/app.js");
+const IXFIG_JS: &str = include_str!("../static/ixfig.js");
 const APP_CSS: &str = include_str!("../static/app.css");
 // The same mark as the README logo, so the tab and the repository match.
 const FAVICON_SVG: &str = include_str!("../../../assets/logo/icon.svg");
@@ -20,6 +21,13 @@ pub async fn app_js() -> impl IntoResponse {
     (
         [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
         APP_JS,
+    )
+}
+
+pub async fn ixfig_js() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+        IXFIG_JS,
     )
 }
 

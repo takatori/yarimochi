@@ -13,7 +13,7 @@ use axum::routing::get;
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use yarimochi_core::dataset::{self, LANCE_VERSION};
-use yarimochi_core::{columns, files, map, storage, Error};
+use yarimochi_core::{columns, files, indexes, map, query, storage, Error};
 
 use crate::assets;
 
@@ -50,6 +50,7 @@ pub async fn serve(root: &Path, addr: SocketAddr) -> Result<(), Box<dyn std::err
     let app = Router::new()
         .route("/", get(assets::index))
         .route("/app.js", get(assets::app_js))
+        .route("/ixfig.js", get(assets::ixfig_js))
         .route("/app.css", get(assets::app_css))
         .route("/favicon.svg", get(assets::favicon))
         .route("/healthz", get(healthz))
@@ -63,6 +64,8 @@ pub async fn serve(root: &Path, addr: SocketAddr) -> Result<(), Box<dyn std::err
         .route("/api/datasets/{ds}/columns", get(dataset_columns))
         .route("/api/datasets/{ds}/columns/{name}", get(column_detail))
         .route("/api/datasets/{ds}/files/layout", get(file_layout))
+        .route("/api/datasets/{ds}/indices/{name}", get(index_detail))
+        .route("/api/datasets/{ds}/query", get(run_query))
         .route("/api/datasets/{ds}/files/columns", get(file_columns))
         .with_state(Arc::new(AppState { datasets }));
 
@@ -194,6 +197,31 @@ struct FileQuery {
     /// Data file path relative to the dataset root, e.g. `data/xxx.lance`.
     path: String,
     version: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct RunQuery {
+    q: String,
+    version: Option<u64>,
+}
+
+/// Runs a query (read-only: a filter, a full-text search or a nearest search).
+async fn run_query(
+    State(state): State<Shared>,
+    UrlPath(ds): UrlPath<String>,
+    Query(q): Query<RunQuery>,
+) -> ApiResult<query::QueryRun> {
+    let root = dataset_path(&state, &ds)?;
+    Ok(Json(query::run(&root, q.version, &q.q).await?))
+}
+
+async fn index_detail(
+    State(state): State<Shared>,
+    UrlPath((ds, name)): UrlPath<(String, String)>,
+    Query(q): Query<VersionQuery>,
+) -> ApiResult<indexes::IndexDetail> {
+    let root = dataset_path(&state, &ds)?;
+    Ok(Json(indexes::index_detail(&root, q.version, &name).await?))
 }
 
 async fn file_layout(

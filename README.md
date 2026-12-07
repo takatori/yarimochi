@@ -73,8 +73,10 @@ The URL is the place, so every view can be linked. Lance's own terms are used as
 | Data Files | The byte map, the footer, the offset tables and the column metadata, in the order a reader follows them. |
 | Columns | All columns with sizes and compression ratios, and the pages of one column drawn for every data file. |
 | Indices | Every index with its type, column, the version it was built on, rows, files, size and coverage. |
+| Index Structure | One index drawn by type (BTree pages, Bitmap keys, IVF partitions and HNSW levels, inverted tokens), and every file of it with its byte layout. |
+| Query | Run a filter, a full-text search or a nearest search once; see the plan as a tree, every file it read with the ranges, and step through the plan node by node. |
 
-Index Structure, Query (how a query walks from an index to the data files, read by read) and Optimize are designed and on the way.
+Optimize is designed and on the way. In Query, drawing how the search walked inside an index (pages, partitions, the HNSW graph) is next.
 
 ## Quick Start
 

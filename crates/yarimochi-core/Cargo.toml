@@ -10,13 +10,16 @@ publish = false
 [dependencies]
 lance.workspace = true
 lance-file.workspace = true
-lance-io.workspace = true
+# test-util keeps the list of reads (path, range, order) in IOTracker; the
+# Query view shows it. It only adds bookkeeping to the object store wrapper.
+lance-io = { workspace = true, features = ["test-util"] }
+lance-core.workspace = true
+lance-encoding.workspace = true
+object_store.workspace = true
+lance-index.workspace = true
+fst.workspace = true
+roaring.workspace = true
 tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 futures.workspace = true
-
-[dev-dependencies]
-lance-index.workspace = true
-# Only for examples/probe_io.rs: records every read (path, range, order).
-lance-io = { workspace = true, features = ["test-util"] }

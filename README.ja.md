@@ -73,8 +73,10 @@ URL がそのまま現在地を表すので、どの画面にもリンクでき�
 | Data Files | バイトの地図、footer、offset table、column metadata を、読み手がたどる順に並べる |
 | Columns | 全カラムのサイズと圧縮率の一覧と、1 つのカラムの page を data file ごとに描いた図 |
 | Indices | 全 index の種別、カラム、作ったときのバージョン(built on)、行数、ファイル数、サイズ、Coverage |
+| Index Structure | index を種別ごとの図で描く(BTree の page、Bitmap の key、IVF の partition と HNSW の level、Inverted の token)。index のすべてのファイルとバイトの並びも出す |
+| Query | フィルタ、全文検索、nearest 検索を 1 回実行し、plan の木、読んだファイルと範囲を 1 枚の図で見せる。plan を node ごとに進められる |
 
-Index Structure、Query(検索が index から data file へどう読み進むかを、読み取り 1 回ずつ見せる)、Optimize は、設計を済ませて作っているところです。
+Optimize は、設計を済ませて作っているところです。Query で、index の中をどうたどったか(page、partition、HNSW のグラフ)を描く部分は次に作ります。
 
 ### 共通の操作
 

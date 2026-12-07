@@ -37,7 +37,8 @@ pub struct FileLayout {
     /// Path relative to the dataset root.
     pub path: String,
     pub dataset_version: u64,
-    pub fragment: u64,
+    /// The fragment of a data file; `None` for an index file.
+    pub fragment: Option<u64>,
     pub file_format: String,
     pub file_size: u64,
     pub num_rows: u64,
@@ -351,15 +352,27 @@ fn leaf_columns(schema: &lance::datatypes::Schema) -> Vec<(String, String, Strin
 pub async fn file_layout(root: &Path, version: Option<u64>, path: &str) -> Result<FileLayout> {
     let ds = open(root, version).await?;
     let (frag, file) = find_data_file(&ds, path)?;
-    let (footer, cmo, gbo, size) = read_footer(&root.join(path))?;
-
     let store = ds.object_store(file.base_id).await?;
+    let object = ds.data_dir().join(file.path.as_str());
+    let (layout, _) = layout_at(&ds, store, &object, &root.join(path), path, Some(frag.id)).await?;
+    Ok(layout)
+}
+
+/// The layout of any Lance file of the dataset (a data file or an index file),
+/// and the key-value metadata of its schema. `local` is the same file on disk,
+/// for the footer; `rel` is the path shown, relative to the dataset root.
+pub(crate) async fn layout_at(
+    ds: &Dataset,
+    store: std::sync::Arc<lance_io::object_store::ObjectStore>,
+    object: &object_store::path::Path,
+    local: &Path,
+    rel: &str,
+    fragment: Option<u64>,
+) -> Result<(FileLayout, std::collections::HashMap<String, String>)> {
+    let (footer, cmo, gbo, size) = read_footer(local)?;
     let scheduler = ScanScheduler::new(store, SchedulerConfig::default_for_testing());
     let fs = scheduler
-        .open_file(
-            &ds.data_dir().join(file.path.as_str()),
-            &CachedFileSize::new(size),
-        )
+        .open_file(object, &CachedFileSize::new(size))
         .await?;
     let meta = FileReader::read_all_metadata(&fs).await?;
 
@@ -428,19 +441,23 @@ pub async fn file_layout(root: &Path, version: Option<u64>, path: &str) -> Resul
         })
         .collect();
 
-    Ok(FileLayout {
-        path: path.to_string(),
-        dataset_version: ds.version().version,
-        fragment: frag.id,
-        file_format: format!("{}.{}", footer.major_version, footer.minor_version),
-        file_size: size,
-        num_rows: meta.num_rows,
-        sections: sections(&footer, &gbo, size),
-        footer,
-        column_metadata: cmo,
-        global_buffers: gbo,
-        columns,
-    })
+    let metadata = meta.file_schema.metadata.clone().into_iter().collect();
+    Ok((
+        FileLayout {
+            path: rel.to_string(),
+            dataset_version: ds.version().version,
+            fragment,
+            file_format: format!("{}.{}", footer.major_version, footer.minor_version),
+            file_size: size,
+            num_rows: meta.num_rows,
+            sections: sections(&footer, &gbo, size),
+            footer,
+            column_metadata: cmo,
+            global_buffers: gbo,
+            columns,
+        },
+        metadata,
+    ))
 }
 
 /// View 6: per top-level column of one data file, the in-memory (Arrow) size
