@@ -248,17 +248,11 @@ details.ex summary { font: 11px var(--mono); color: var(--muted); letter-spacing
 .exs { display: flex; flex-wrap: wrap; gap: 6px 8px; margin-top: 8px; }
 button.pill { background: transparent; cursor: pointer; }
 button.pill:hover { color: #fff; border-color: var(--soft); }
-.chips { display: flex; flex-wrap: wrap; gap: 6px 8px; }
-.dline { min-height: 40px; }
 #ddesc { color: #fff; font-size: 13px; }
 #dargs { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1 1 0; }
 .mchip { display: inline-flex; gap: 8px; padding: 2px 8px; border: 1px solid var(--rule-2); font: 11px/18px var(--mono); color: #fff; }
 .mchip i { font-style: normal; color: var(--muted); }
 .mchip.est { border-style: dashed; border-color: var(--soft); }
-.rdlist { max-height: 318px; overflow: auto; margin: 0; border-top: 1px solid var(--rule); }
-.rdlist td { padding: 5px 10px; color: var(--soft); font-size: 12px; }
-.rdlist th { position: sticky; top: 0; background: var(--bg-2); padding: 8px 10px; z-index: 1; }
-.rdlist td.what { max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
 
 svg.fig { display: block; width: 100%; min-width: 1040px; height: auto; overflow: visible; }
 svg.fig text { font-family: var(--mono); font-size: 10.5px; fill: var(--soft); font-variant-numeric: tabular-nums; }
@@ -285,21 +279,7 @@ svg.fig text.un-l { fill: var(--accent); }
 .ln.ax { stroke: var(--rule); }
 .hl { stroke: #fff !important; }
 .nb.hl { fill: #fff !important; fill-opacity: .8; }
-/* the query figure */
-.rd { fill: var(--accent); stroke: none; }
-#plan .rd { cursor: pointer; }
-#plan .rd.past { fill: var(--accent-dim); }
-#plan.overall .rd { fill: var(--ink); fill-opacity: .35; }
-#plan .frag.un, #plan text.un-l { stroke: var(--ink); }
-.unw { stroke: var(--ink); }
-.lnk { stroke: var(--accent); stroke-dasharray: 4 3; fill: none; }
 .lk { stroke: var(--line); }
-.nd { cursor: pointer; }
-.nb2 { fill: var(--bg-2); stroke: var(--rule-2); }
-.nd.io .nb2 { stroke: var(--soft); }
-.nd:hover .nb2 { stroke: var(--ink); }
-.nd.was .nb2 { stroke: var(--accent-dim); }
-.nd.sel .nb2 { stroke: var(--accent); fill: var(--accent-tint); }
 /* an index step: what its reads fell in */
 svg.stepping :is(.ix, .ix2, .da):not(.now):not(.done) { opacity: .4; }
 .now { stroke: var(--accent) !important; fill: var(--accent) !important; fill-opacity: .5 !important; opacity: 1 !important; }
@@ -308,4 +288,94 @@ svg.stepping :is(.ix, .ix2, .da):not(.now):not(.done) { opacity: .4; }
 .done { stroke: var(--accent-dim) !important; opacity: 1 !important; }
 .nb.done { stroke: none !important; fill: var(--accent) !important; fill-opacity: .45 !important; }
 .keys svg { vertical-align: -2px; margin-right: 6px; }
-.keys .rd.past { fill: var(--accent-dim); }
+/* the IVF figure: 01 split, 02 on disk, 03 one row; rank, scan and path for a nearest step */
+svg.fig text.b { font-size: 12px; font-weight: 600; fill: var(--text); }
+svg.fig text.x9 { font-size: 9px; }
+svg.fig text.x8 { font-size: 8px; }
+svg.fig text.jp { font-family: var(--sans); font-size: 11px; }
+svg.fig text.ixk { fill: var(--index-ink); }
+svg.fig text.dak { fill: var(--data-ink); }
+svg.fig text.dlk { fill: var(--deletion-ink); }
+.ix0 { fill: var(--index); fill-opacity: .07; stroke: var(--index); stroke-opacity: .55; }
+.ix1 { fill: var(--index); fill-opacity: .10; stroke: var(--index); }
+.ixn { fill: var(--index); fill-opacity: .10; stroke: none; }
+.ixn2 { fill: var(--index); fill-opacity: .32; stroke: none; }
+.psel { fill: var(--index); fill-opacity: .32; stroke: var(--ink); }
+.tc { fill: var(--toc); fill-opacity: .16; stroke: var(--toc); }
+.bxi { fill: none; stroke: var(--ink); }
+.unb { fill: none; stroke: var(--accent); }
+.lni { fill: none; stroke: var(--ink); }
+.lna { fill: none; stroke: var(--accent); }
+.vr { fill: var(--accent); fill-opacity: .35; stroke: var(--accent); }
+.vr0 { fill: var(--accent); fill-opacity: .12; stroke: var(--accent-dim); }
+.vrn { fill: var(--accent); stroke: none; }
+.tki { fill: var(--ink); stroke: none; }
+svg.fig [data-p] { cursor: pointer; }
+/* the blob v2 figure */
+svg.blobfig [data-r] { cursor: default; }
+svg.blobfig .bxd { stroke: var(--rule-2); }
+svg.blobfig .da2.bxd { stroke: var(--data); stroke-opacity: .55; }
+svg.blobfig .hl { stroke: #fff !important; stroke-width: 1.5; }
+/* the Query view: the plan as a tree, root on top, and the side box of the selected step */
+.qwrap { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 0; border-top: 1px solid var(--rule); }
+.qleft { min-width: 0; border-right: 1px solid var(--rule); }
+.qscroll { max-height: 80vh; overflow: auto; }
+svg.fig.qtree { width: auto; min-width: 0; }
+.qbox { fill: var(--bg); stroke: var(--rule-2); }
+.qsep { fill: none; stroke: var(--rule); }
+.qk-index { fill: var(--index); stroke: none; }
+.qk-data { fill: var(--data); stroke: none; }
+svg.fig text.qm { fill: var(--ink); }
+.qtt { fill: none; stroke: var(--rule-2); stroke-dasharray: 3 2; }
+.qtf { fill: var(--ink); fill-opacity: .55; stroke: none; }
+.qn { cursor: pointer; }
+.qn:hover .qbox { stroke: var(--ink); }
+.qn.was .qbox { stroke: var(--accent-dim); }
+.qn.sel .qbox { stroke: var(--accent); fill: var(--accent-tint); }
+.qn.sel text.b, .qn.sel text.w { fill: #fff; }
+.qe.on { stroke: var(--accent); }
+.qside { padding: 14px 16px; max-height: 86vh; overflow: auto; position: sticky; top: 0; }
+.qside h3 { font-size: 14px; margin: 0 0 4px; }
+.qside .qh { margin-top: 16px; }
+.qnote { color: var(--ink); font-size: 13px; margin: 6px 0 4px; }
+.qnote2 { color: var(--soft); font-size: 12.5px; margin: 0 0 4px; }
+.qnone { color: var(--muted); font: 12px var(--mono); margin: 6px 0; }
+.qsub { color: var(--soft); font: 11px var(--mono); margin-top: 10px; }
+.qrt { margin-top: 4px; }
+.qr { padding: 6px 0; border-bottom: 1px solid var(--rule-row); font: 11.5px var(--mono); }
+.qrh { display: flex; gap: 8px; align-items: center; color: var(--ink); }
+.qrh .fn { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qrh .sw { width: 8px; height: 8px; flex: none; margin: 0; }
+.qrs { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
+.qrs .strip { position: relative; flex: 1; height: 6px; background: var(--bg); border: 1px solid var(--rule-2); }
+.qrs .strip i { position: absolute; top: 0; bottom: 0; background: var(--accent); }
+.qrt.all .strip i { background: var(--ink); opacity: .35; }
+.qrs .num { color: var(--soft); white-space: nowrap; }
+.qr .wh { color: var(--muted); margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qrank { margin-top: 4px; }
+.qrk { display: grid; grid-template-columns: 22px minmax(0, 1fr) 80px 64px; gap: 8px; align-items: center; width: 100%; background: none; border: 0; border-bottom: 1px solid var(--rule-row); padding: 5px 0; color: var(--ink); font: 12px var(--mono); text-align: left; cursor: pointer; }
+.qrk:hover { background: var(--hover); }
+.qrk .fn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qrk .num { text-align: right; }
+.qbar { display: inline-block; width: 80px; height: 8px; border: 1px dashed var(--rule-2); vertical-align: 0; }
+.qbar i { display: block; height: 100%; background: var(--ink); opacity: .55; }
+.qdl { margin: 4px 0 0; font: 12px/1.5 var(--mono); }
+.qdl div { display: grid; grid-template-columns: 200px 1fr; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--rule-row); }
+.qdl dt { color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.qdl dd { margin: 0; color: var(--ink); word-break: break-all; }
+.qdl.qt div { grid-template-columns: 1fr auto; }
+.qdl.qt dd { white-space: nowrap; text-align: right; }
+.qdl.qt .qbar { width: 60px; margin-right: 6px; }
+.qargs { margin: 4px 0 0; font: 12px/1.5 var(--mono); color: var(--ink); background: var(--bg); border: 1px solid var(--rule); padding: 8px; white-space: pre-wrap; word-break: break-all; }
+.qlines div { display: flex; gap: 8px; align-items: flex-start; font-size: 12.5px; color: var(--ink); margin-top: 6px; }
+.qtag { flex: none; width: 44px; text-align: center; font: 10.5px/16px var(--mono); color: var(--soft); background: var(--index-chip-bg); border: 1px solid var(--index); }
+.qtag.est { background: transparent; border: 1px dashed var(--soft); }
+.qixa { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 10px; font-size: 12.5px; }
+.qixa a { color: var(--data-ink); }
+#ixfig .sb { border-top: 1px solid var(--rule); }
+.qdl dd a { color: var(--data-ink); }
+.qresult { border-top: 1px solid var(--rule); }
+.qresult .sh { padding-bottom: 0; }
+.qrtab td { vertical-align: top; }
+.qrtab .pill { margin: 0; }
+.qrtab td.qcell { font-size: 12.5px; color: var(--ink); max-width: 520px; line-height: 1.5; }

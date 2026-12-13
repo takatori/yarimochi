@@ -160,6 +160,69 @@ pub async fn index_detail(root: &Path, version: Option<u64>, name: &str) -> Resu
     })
 }
 
+/// For a nearest search that used the IVF index `name`: the centroid distances,
+/// the partition of each result row, and the HNSW paths (see
+/// [`index_figure::ivf_query`]). Only the first segment is read.
+pub async fn ivf_for_query(
+    root: &Path,
+    version: Option<u64>,
+    name: &str,
+    query: &[f32],
+    addrs: &[(u64, u64)],
+    probes: usize,
+) -> Result<serde_json::Value> {
+    let ds = open(root, version).await?;
+    let info = dataset::overview(root, version)
+        .await?
+        .indices
+        .into_iter()
+        .find(|i| i.name == name)
+        .ok_or_else(|| Error::NotFound(format!("index {name}")))?;
+    let statistics = match ds.index_statistics(name).await {
+        Ok(s) => strip_centroids(serde_json::from_str(&s).unwrap_or(serde_json::Value::Null)),
+        Err(_) => serde_json::Value::Null,
+    };
+    let Some(uuid) = info.uuids.first() else {
+        return Ok(serde_json::Value::Null);
+    };
+    let store = ds.object_store(None).await?;
+    let prefix = format!("_indices/{uuid}/");
+    let mut owned = Vec::new();
+    for entry in storage::scan(root)?
+        .files
+        .iter()
+        .filter(|f| f.path.starts_with(&prefix))
+    {
+        let file = entry.path[prefix.len()..].to_string();
+        let object = ds.indices_dir().join(uuid.as_str()).join(file.as_str());
+        let (layout, metadata) = layout_at(
+            &ds,
+            store.clone(),
+            &object,
+            &root.join(&entry.path),
+            &entry.path,
+            None,
+        )
+        .await?;
+        owned.push((
+            file,
+            object,
+            layout,
+            metadata.into_iter().collect::<BTreeMap<_, _>>(),
+        ));
+    }
+    let files: Vec<IxFile> = owned
+        .iter()
+        .map(|(name, object, layout, metadata)| IxFile {
+            name,
+            object: object.clone(),
+            layout,
+            metadata,
+        })
+        .collect();
+    index_figure::ivf_query(store, &files, &statistics, query, addrs, probes).await
+}
+
 /// Reads every row of a small Lance file.
 async fn read_rows(
     _ds: &Dataset,
@@ -431,5 +494,84 @@ mod tests {
             .map(|g| g["card"].as_u64().unwrap())
             .collect();
         assert_eq!(cards, vec![250, 50]);
+    }
+
+    #[tokio::test]
+    async fn ivf_pq_index_gives_first_rows_and_ranks_partitions_for_a_query() {
+        use lance::deps::arrow_array::{FixedSizeListArray, Float32Array};
+        use lance::index::vector::VectorIndexParams;
+        use lance_linalg::distance::MetricType;
+
+        let dir = TempDir(std::env::temp_dir().join(format!(
+            "yarimochi-ivf-{}-{:?}",
+            std::process::id(),
+            std::time::SystemTime::now()
+        )));
+        let path = dir.0.join("t.lance");
+        let (rows, dim) = (2_000usize, 16usize);
+        // Four clusters, so the partitions are stable.
+        let values: Vec<f32> = (0..rows * dim)
+            .map(|k| {
+                let (i, j) = (k / dim, k % dim);
+                (i % 4) as f32 * 10.0 + ((i * 7_919 + j * 104_729) % 1_000) as f32 / 1_000.0
+            })
+            .collect();
+        let item = Arc::new(Field::new("item", DataType::Float32, true));
+        let schema = Arc::new(Schema::new(vec![Field::new(
+            "v",
+            DataType::FixedSizeList(item.clone(), dim as i32),
+            false,
+        )]));
+        let list = FixedSizeListArray::try_new(
+            item,
+            dim as i32,
+            Arc::new(Float32Array::from(values.clone())),
+            None,
+        )
+        .unwrap();
+        let batch = RecordBatch::try_new(schema.clone(), vec![Arc::new(list)]).unwrap();
+        let mut ds = Dataset::write(
+            RecordBatchIterator::new([Ok(batch)], schema),
+            path.to_str().unwrap(),
+            None,
+        )
+        .await
+        .unwrap();
+        ds.create_index(
+            &["v"],
+            IndexType::Vector,
+            Some("v_idx".into()),
+            &VectorIndexParams::ivf_pq(4, 8, 4, MetricType::L2, 10),
+            false,
+        )
+        .await
+        .unwrap();
+
+        // The structure: every row in one partition, the first row of each with 4 codes.
+        let d = index_detail(&path, None, "v_idx").await.unwrap();
+        let pf = d.figure["pf"].as_array().expect("pf");
+        let total: u64 = pf.iter().map(|r| r[0].as_u64().unwrap()).sum();
+        assert_eq!(total, rows as u64);
+        let first = d.figure["first"].as_array().expect("first");
+        assert_eq!(first.len(), 4);
+        for f in first.iter().filter(|f| !f.is_null()) {
+            assert_eq!(f["code"].as_array().unwrap().len(), 4);
+            assert_eq!(f["addr"][0].as_u64(), Some(0));
+        }
+
+        // A query with row 0's own vector: its partition is the nearest centroid.
+        let q = &values[..dim];
+        let v = ivf_for_query(&path, None, "v_idx", q, &[(0, 0)], 2)
+            .await
+            .unwrap();
+        assert_eq!(v["dist"].as_array().unwrap().len(), 4);
+        let order: Vec<u64> = v["order"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x.as_u64().unwrap())
+            .collect();
+        assert_eq!(order.len(), 4);
+        assert_eq!(v["res"][0].as_u64(), Some(order[0]));
     }
 }

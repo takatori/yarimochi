@@ -5,10 +5,19 @@ that each encoding shows up, and an operation history that leaves several
 versions, fragments, deletion files, an added column, indices, unindexed rows
 and tags behind.
 
+A second table, blobs.lance, holds a blob v2 column with values of every
+storage kind (inline, packed, dedicated, external) in two fragments, and a
+delete that leaves sidecar bytes no live row uses.
+
+A third, jqara.lance (with jqara_questions.lance), is a Japanese search sample:
+Wikipedia passages from JQaRA embedded with an embedding model, for
+`nearest(vec, text('...'))` in the Query view (see jqara.py).
+
 Usage: python make_sample.py OUT_DIR
 
-OUT_DIR becomes a LanceDB directory containing demo.lance. An existing table is
-never overwritten.
+OUT_DIR becomes a LanceDB directory containing demo.lance, blobs.lance and
+jqara.lance. An existing table is never overwritten: it is skipped and the
+others are written.
 """
 
 from __future__ import annotations
@@ -16,12 +25,16 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import lance
 import lancedb
 import numpy as np
 import pyarrow as pa
 from lancedb.index import FTS, Bitmap, BTree, HnswSq, IvfPq, LabelList
 
+import jqara
+
 TABLE = "demo"
+BLOB_TABLE = "blobs"
 SEED = 42
 
 CATEGORIES = [f"cat_{i}" for i in range(10)]
@@ -104,15 +117,82 @@ def try_step(table, message: str, fn) -> None:
         print(f"  skip {message}: {type(e).__name__}: {e}", file=sys.stderr)
 
 
+def make_blobs(out: Path) -> None:
+    """Writes blobs.lance. lance's default thresholds decide the kind: up to
+    64 KiB inline, up to 4 MiB packed, above that dedicated."""
+    path = out / f"{BLOB_TABLE}.lance"
+    rng = np.random.default_rng(SEED)
+    # The external value points at a file next to the tables. lance does not
+    # copy it; the descriptor keeps the absolute URI.
+    ext_dir = out / "external"
+    ext_dir.mkdir(exist_ok=True)
+    schema = pa.schema([pa.field("id", pa.int64()), pa.field("name", pa.string()), lance.blob_field("payload")])
+
+    def batch(start: int, sizes: list) -> pa.Table:
+        values, names = [], []
+        for i, size in enumerate(sizes):
+            if size is None:
+                values.append(None)
+                names.append(None)
+            elif isinstance(size, str):
+                f = ext_dir / size
+                f.write_bytes(rng.bytes(200_000))
+                values.append(f.resolve().as_uri())
+                names.append(size)
+            else:
+                values.append(rng.bytes(size))
+                names.append(f"obj_{start + i:03d}.bin")
+        return pa.table(
+            [pa.array(range(start, start + len(sizes)), pa.int64()), pa.array(names, pa.string()), lance.blob_array(values)],
+            schema=schema,
+        )
+
+    kib, mib = 1024, 1024 * 1024
+    first = (
+        [kib * k for k in (1, 3, 6, 10, 15, 20, 28, 36, 44, 50, 58, 63)]  # inline
+        + [kib * k for k in (100, 180, 300, 450, 700, 1000, 1500, 2500)]  # packed
+        + [5 * mib, 6 * mib]  # dedicated
+        + ["clip_000.bin", None]  # external, null
+    )
+    second = (
+        [kib * k for k in (2, 8, 16, 32, 48, 60)]
+        + [kib * k for k in (120, 400, 900, 3000)]
+        + [int(4.5 * mib)]
+        + ["clip_001.bin"]
+    )
+    params = dict(data_storage_version="2.2", allow_external_blob_outside_bases=True)
+    ds = lance.write_dataset(batch(0, first), str(path), **params)
+    print(f"  v{ds.version:<3} create {len(first)} rows")
+    ds = lance.write_dataset(batch(len(first), second), str(path), mode="append", **params)
+    print(f"  v{ds.version:<3} append {len(second)} rows")
+    # One packed and one dedicated value: their bytes stay in the sidecar files.
+    ds.delete("id = 14 OR id = 21")
+    print(f"  v{ds.version:<3} delete rows 14 (packed) and 21 (dedicated)  ({ds.count_rows()} rows)")
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print(__doc__, file=sys.stderr)
         return 2
     out = Path(sys.argv[1])
-    if (out / f"{TABLE}.lance").exists():
-        print(f"error: {out / (TABLE + '.lance')} already exists; remove it first", file=sys.stderr)
-        return 1
     out.mkdir(parents=True, exist_ok=True)
+
+    if (out / f"{BLOB_TABLE}.lance").exists():
+        print(f"skip {out / (BLOB_TABLE + '.lance')}: already exists")
+    else:
+        print(f"pylance {lance.__version__}, writing {out / (BLOB_TABLE + '.lance')}")
+        make_blobs(out)
+
+    if (out / f"{jqara.TABLE}.lance").exists():
+        print(f"skip {out / (jqara.TABLE + '.lance')}: already exists")
+        jqara.ensure_fts(out)
+    else:
+        print(f"writing {out / (jqara.TABLE + '.lance')}")
+        jqara.make_jqara(out)
+
+    if (out / f"{TABLE}.lance").exists():
+        print(f"skip {out / (TABLE + '.lance')}: already exists")
+        return 0
 
     rng = np.random.default_rng(SEED)
     centers = rng.standard_normal((N_CLUSTERS, 128), dtype=np.float32)

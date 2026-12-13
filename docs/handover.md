@@ -9,11 +9,11 @@
 | --- | --- | --- |
 | 設計書 | `docs/design.md` | 一通り書いてある。ただし下の「設計書とのずれ」を先に読むこと |
 | lance API の確認記録 | `docs/api-notes.md` | ビュー 1〜6 の分は確認済み |
-| inspect 層 | `crates/yarimochi-core/src/` | `storage.rs`(走査)、`dataset.rs`(概観、バージョン、差分、フラグメント、ストレージマップ)、`map.rs`(地図: フラグメント × カラムの格子)、`columns.rs`(データセット全体のカラム)、`files.rs`(データファイルのレイアウト、カラムのサイズ)、`encodings.rs`(エンコーディングの木と分類) |
+| inspect 層 | `crates/yarimochi-core/src/` | `storage.rs`(走査)、`dataset.rs`(概観、バージョン、差分、フラグメント、ストレージマップ)、`map.rs`(地図: フラグメント × カラムの格子)、`columns.rs`(データセット全体のカラム)、`files.rs`(データファイルのレイアウト、カラムのサイズ)、`encodings.rs`(エンコーディングの木と分類)、`blobs.rs`(blob v2 の値の置き場所) |
 | CLI | `crates/yarimochi/src/main.rs` | clap。`storage` と `serve` |
 | サーバー | `crates/yarimochi/src/server.rs` | axum。`/healthz` と `/api/datasets/...`(概観、`storage`、`versions`、`versions/{v}/diff`、`fragments`、`map`、`columns`、`columns/{name}`、`files/layout`、`files/columns`) |
 | フロント | `crates/yarimochi/static/` | 素の HTML と ES モジュール。ビルド工程なし。`include_str!` でバイナリに埋め込む。画面の構成は README の「画面の構成」 |
-| サンプルデータ生成 | `docker/sample/` | Python の lancedb で生成する。Rust の `make-sample` はまだない |
+| サンプルデータ生成 | `docker/sample/` | Python の lancedb と pylance で `demo.lance` と `blobs.lance` を生成する。あるテーブルは飛ばして、ないテーブルだけを作る。Rust の `make-sample` はまだない |
 | 開発環境 | `flake.nix`、`rust-toolchain.toml`、`justfile` | Nix で Rust 1.100.1 と protoc を入れる。`just` でコマンドを一覧 |
 
 確認できていること:
@@ -64,6 +64,7 @@
   - ビュー 5 ファイル解剖: データファイルの画面(バイトの地図、フッタ、位置表)に絞った。
   - ビュー 6 エンコーディングと圧縮: カラムの画面にした。データセット全体で集計し、ページの図をデータファイルごとに並べる。
   - ビュー 7〜12(インデックス、クエリ、診断、メンテナンス): 画面を増やすのではなく、地図やページの図に重ねる「見方」として足す方針。メニューには入口だけ置いてある(無効)。
+- **blob のサンプル。** 設計書は `demo` に `payload`(large_binary、blob)を置くとしている。実際は blob v2 のカラムを持つ別のテーブル `blobs.lance` にした。blob v2 は file version 2.2 以上が要り、`demo` は 2.1 で書いてあるため。
 - **リポジトリ構成。** 設計書の構成図にある `server.rs`、`assets.rs`、`static/` などはまだ存在しない。
 
 ## 5. 次にやること
@@ -94,16 +95,33 @@
 4. カラムの型別の集計。
 5. 解説文を `explain/*.md` に分ける。いまは画面の「?」の文言を `app.js` に直接書いている。
 6. 大きなテーブルへの対応。地図はフラグメントを先頭の 40 行だけ描いて残りを「… 他 N フラグメント」に畳み、カラムが多いときは横にスクロールする。似た行をまとめる表示はまだない。
-7. **インデックスの構造を図で見せる(利用者の要望。モックに沿って実装した)。** サーバーは `indexes.rs` の `index_detail` と `index_figure.rs`、画面は `static/ixfig.js` の Index Structure。モック(`~/Desktop/agent-output/2026-12-06_2257_yarimochi_index-structure-mock.html`)の描画を一般化して移し、数値は index のファイルから読む: IVF は partition ごと fragment ごとの行数(auxiliary.idx の `_rowid`)、HNSW は level ごとのノード数と partition 0 の拡大図(`lance:hnsw` と index.idx の先頭の行)、BTree は page の min / max と page ごと fragment ごとの行数(page_data の `ids`)、Bitmap と LabelList は key ごと fragment ごとの roaring の大きさと行数、Inverted は token(FST から名前を引く)ごとの posting の block 数とバイト数、doc id と fragment の対応。右に fragment の data file と index に入っているかを出す。決めたこと: Index Structure は構造の図だけにし、検索の動きは載せない。インデックスのファイルは書き換えられないので、バージョンの帯は出さず、見出しに作成したバージョンを出す。LabelList の「1 行が 2 つの bitmap に入る例」はモックにあったが、実データの行を選ぶ方法を決めていないので出していない。
-8. **検索したときに、どのデータにどうアクセスするかを見せる(利用者の要望。モックに沿って実装した)。** サーバーは `query.rs` の `run`、画面は `static/ixfig.js` の Query。クエリを `analyze_plan` で 1 回実行し、そのときの読み取りを `IOTracker` ですべて記録する。plan と読み取りは同じ実行から取る。図は左に plan の木(葉が左上、根が右下)と rows out、右に、読んだファイルと、使った index の全ファイル、全 fragment の data file のバイトの帯。step を選ぶと、その node、node から読んだファイルへの破線、読んだ範囲が朱色になる。「再生」と左右キーで step を進める。index の node の step では、図の下にその index の構造の図が開き、選ばれた page、key、token、partition を朱色にする。BTree、Bitmap、LabelList、Inverted は plan の条件を index の行に当てて計算する(calc)。IVF は読んだ範囲からの推定(est)で、lance の `partitions_searched` を横に出す。結果の row address は、同じクエリを `_rowaddr` 付きでもう 1 回実行して取る。まだ: IVF で centroid との距離から partition を決める計算、HNSW の経路の再現、row address と data/ の読み取りのつながりを図でたどる線。入力欄の下に examples(閉じた状態)と history(この画面で実行したクエリ)を置く。
+7. **インデックスの構造を図で見せる(利用者の要望。モックに沿って実装した)。** サーバーは `indexes.rs` の `index_detail` と `index_figure.rs`、画面は `static/ixfig.js` の Index Structure。モック(`~/Desktop/agent-output/2026-12-06_2257_yarimochi_index-structure-mock.html`)の描画を一般化して移し、数値は index のファイルから読む: IVF は Fable の作り直し案(`~/Desktop/agent-output/2026-12-07_1753_yarimochi_ivf-redesign-mock.html`)に沿って、01 split(partition ごとの行数と centroid)、02 on disk(auxiliary.idx のバイトの帯を partition で区切り、選んだ partition の並びを拡大)、03 one row(選んだ partition の 1 行目が何バイトになるか)の 3 つの帯で描く。partition はクリックで選び、URL の `p` に残す。HNSW は 03 に選んだ partition の level ごとのノード数を描く。右は fragment ごとの行数と、選んだ partition の行の fragment ごとの数。BTree は page の min / max と page ごと fragment ごとの行数(page_data の `ids`)、Bitmap と LabelList は key ごと fragment ごとの roaring の大きさと行数、Inverted は token(FST から名前を引く)ごとの posting の block 数とバイト数、doc id と fragment の対応。右に fragment の data file と index に入っているかを出す。決めたこと: Index Structure は構造の図だけにし、検索の動きは載せない。インデックスのファイルは書き換えられないので、バージョンの帯は出さず、見出しに作成したバージョンを出す。LabelList の「1 行が 2 つの bitmap に入る例」はモックにあったが、実データの行を選ぶ方法を決めていないので出していない。
+8. **検索したときに、どのデータにどうアクセスするかを見せる(利用者の要望。実装した)。** サーバーは `query.rs` の `run`、画面は `static/ixfig.js` の Query。クエリを `analyze_plan` で 1 回実行し、そのときの読み取りを `IOTracker` ですべて記録する。plan と読み取りは同じ実行から取る。結果の row address は、同じクエリを `_rowaddr` 付きでもう 1 回実行して取る。
+   - 図は plan の木で、DataFusion の `EXPLAIN FORMAT tree` にならって root を上に置く(モック `~/Desktop/agent-output/2026-12-13_1400_yarimochi_plan-tree-mock-v4.html`)。箱は「step と演算子名」「主な引数」「metrics の要点と、IOTracker が記録した読み取り(ファイル数、バイト数、回数)」「自分の時間」の 4 段。子が親に渡した行数を線の横に書く。左の縦線は、読んだファイルが index なら `--index`、data file なら `--data`。open と prep のような plan の外の step は、左に破線の箱で置く。
+   - 自分の時間は、その演算子の `elapsed`(args にある。下の演算子を含む)から、いちばん長い子の `elapsed` を引いた推定で、帯の枠を破線にする。子に `elapsed` のないとき(全文検索の下の段など)は出さない。
+   - 右の欄は、何も選んでいないときは全体の時間、時間のかかった演算子の上位 6 つ、クエリ全体の読み取り(open、prep、plan の中に分けて、ファイルごと)。step を選ぶと、演算子の短い説明(`NOTE`)とこの step での動き(`describe`)、読んだファイル(ファイルごとの回数、重なりを除いたバイト数、範囲の帯)、index の step では index の中(read、calc、lance の行と、Index Structure へのリンク)、時間の内訳、引数と metrics の全文。
+   - 結果は木の下の Result の表に、step を選んでいるかどうかにかかわらず出す。順位、row address(unindexed の印)、`_distance`、先頭の文字列のカラム(最大 3 つ)と、fragment ごとの行数。
+   - index の step では「index の中を図で開く」を押すと、木の下に全幅で index の図が開く(前の版で常に開いていたもの。BTree、Bitmap、LabelList、Inverted は plan の条件を index の行に当てて計算した page、key、token、IVF は rank、auxiliary.idx の中、scan、結果の出どころ、HNSW の道の再計算)。
+   - 決めたこと: 前の版の右の storage の帯(全ファイルの帯に読んだ範囲を重ねる図)と、index の図を常に開く表示はなくした。Fable と相談し、情報は右の欄の表と、押したときだけ開く図に残した。
+   - まだ: HNSW の level 0 でたどった node(lance の記録になく再現できない)。演算子への読み取りの割り当ては推定。
 9. **optimize の仕組みをアニメーションで見せる(利用者の要望。未着手)。** 対象は、コンパクション(小さなフラグメントをまとめ、削除行を物理的に消す)、インデックスの最適化(未インデックスのフラグメントをインデックスに取り込む)、旧バージョンのクリーンアップ(参照されなくなったファイルを消す)など。どのファイルが読まれ、何が新しく書かれ、どれが参照されなくなるかを、地図の上で動きとして見せたい。設計書では第 3 段階の「メンテナンス」(ビュー 12)のプレビューに当たる。実行はせず、プレビューを動きで見せるところまでなら読み取り専用のまま作れる見込み。
 
 10. **行 ID と行アドレスを見せる(利用者の要望。未着手)。** 検索では、インデックスで候補を見つけたあと、行アドレス(フラグメント番号 + フラグメント内の位置)で行のデータを取りに行く。安定した行 ID と、コンパクション後にインデックスの参照先を付け替える再利用インデックスも含めて見せたい。8 の「インデックス → データ」をつなぐ部分で、9 でインデックスの最適化が要る理由の説明にもなる。
 11. **実際の I/O を計測して、アニメーションの元にする(利用者の要望。未着手)。** lance の読み込み側の `with_io_stats` で、どのファイルのどのバイトを何回の要求で読んだかを記録できる。8 と 9 のアニメーションを想像の図ではなく、この記録で動かしたい。必要なページだけを読む場合とファイル全体を読む場合の違いも見せられる。8 と 9 を作る前に方針を決める。
 12. **コミットの仕組みと同時書き込みを見せる(利用者の要望。未着手)。** 1 回の更新が、読んだバージョンからトランザクションファイルと新しいマニフェストを作り、不可分にコミットする流れ。2 つの書き手が同時にコミットしたときの再試行と衝突も含む。embedded ではサーバーがなく、この仕組みだけで整合性を保っている。
 13. **更新と upsert(merge_insert)、カラムの追加と削除が、ディスク上で何をするかを見せる(利用者の要望。未着手)。** サンプルの v7 で、更新は「古い行の削除 + 新しい行を新しいフラグメントに追記」になっていた。どの操作がデータを書き直し、どの操作がメタデータだけを変えるかを、地図の「変更」の見方で比べられるようにしたい。
+14. **blob v2 の値の置き場所を見せる(利用者の要望。実装した)。** サーバーは `blobs.rs` の `blob_column`。`columns/{name}` の応答の `blob` に入り、カラムの一覧には `blob_v2` の印が付く。画面はカラムの画面の先頭の「blob v2 の値の置き場所」。01 size は値のサイズを対数の軸に並べ、inline と dedicated の閾値で区切る。02 files は fragment ごとに、記述子の列(削除した行は ×)、data file、`.blob` ファイル、external の URI を、全ファイル共通のバイトの目盛りで描く。ホバーで同じ行の部分が白い枠になる。容量の画面では `.blob` ファイルを、その data file の fragment のファイルとして数える(前は参照されていないファイルになっていた)。サンプルは `blobs.lance`(2 fragment、4 種類の kind、packed と dedicated の値を 1 つずつ削除)。まだ: カラムの一覧の「ディスク上」は記述子の page だけの大きさで、inline の値と `.blob` ファイルを含まない。列挙は data file ごとに先頭 200 行まで。削除した行の値が packed ファイルのどこにあるかは、記述子を scan で読めないので出せない(どの行も指していない区画として灰色で描く)。blob v1(`lance-encoding:blob` の large_binary)はサンプルがなく、確かめていない。
+15. **文章から query の埋め込みを作って検索する(利用者の要望。実装した)。** Query で `nearest(vec, text('日本で一番高い山は？'), k = 10)` と書ける。サーバーは `embed.rs`、`query.rs` の prep の段で埋め込みを作る。
+   - モデルは決め打ちにしない。vector のカラムのフィールドメタデータ `yarimochi:embedding` の JSON(`EmbeddingSpec`: Hugging Face の repo、revision、ONNX のファイル、tokenizer、pooling、正規化、query と文書の接頭辞、最大トークン数、元のカラム)で決める。LanceDB の embedding registry で書いたテーブル(schema メタデータの `embedding_functions`)は、sentence-transformers と huggingface の項目だけを読み、repo の `onnx/model.onnx` を使う。
+   - 推論は `ort`(ONNX Runtime。`load-dynamic` で `ORT_DYLIB_PATH` から読む)と `tokenizers`(fancy-regex。C のライブラリなし)。モデルのファイルは最初に使うときに Hugging Face から `~/.cache/yarimochi/models/<repo>/<revision>/` に取り、読み込んだモデルはサーバーの中で使い回す。データセットには書き込まない。
+   - ONNX Runtime は flake で Microsoft の配布物 1.32.0 を固定して取る。nixpkgs 25.11 の 1.22.2 では、`ort` 2.0.0-rc.15 がセッションを作るときに SIGTRAP で落ちた。
+   - sample は `docker/sample/jqara.py` で `jqara.lance`(JQaRA test の文章 144,372 件。Wikipedia を 400 字で区切ったもの。`vec` は hotchpotch/bekko-embedding-v1-a8m の 384 次元、IVF_PQ cosine)と `jqara_questions.lance`(1,667 問。answers、正解の文章の `passage_id`、候補 100 件)を作る。モデルは `EMBED_SPEC` の JSON で差し替えられる。文書の埋め込みは Python の onnxruntime で、Rust と同じ ONNX ファイルから作る。Rust の値と Python の値が一致することを `embed.rs` の無視されたテスト(`cargo test -p yarimochi-core embed -- --ignored`)で確かめる。
+   - 画面: prep の step に、モデル、revision、トークン数、次元数、読み込みと埋め込みの時間を出す。結果の表に、先頭の文字列のカラム(最大 3 つ、160 字まで)を出す(`query.rs` の `preview`。stable row id のテーブルでは出さない)。examples はデータセットごとに切り替える(`EXAMPLES_BY_DS`)。
+   - ハイブリッド検索: `hybrid(vec, text, '日本で一番高い山は？', k = 10)`。lance には 1 回の scan でベクトルと全文検索を合わせる機能がない(lance の "hybrid" は index に入っている fragment と入っていない fragment を合わせる意味)。LanceDB と同じく、ベクトル検索と全文検索を別々に `analyze_plan` で実行し、RRF(1/(60 + 順位) の和。LanceDB の既定の reranker)で上位 k 件にまとめる。plan は 2 つの木を、yarimochi が計算する `RRF` の箱(破線)の下に並べる(`query.rs` の `under_rrf`、`rrf`)。読み取りはそれぞれの検索の木の演算子に割り当てる。Result の表に RRF の値と、ベクトル側と全文検索側の順位、`_distance`、`_score` を出す。全体の時間は 2 つの検索の和。
+   - 日本語の全文検索の index: `jqara.lance` の `text` に INVERTED を `base_tokenizer="icu"`(ICU の辞書で単語に分ける。lance に組み込みで、feature も辞書のファイルも要らない)、stem と stop words なしで作る(`jqara.py` の `ensure_fts`。既にあるテーブルにも足す。2 秒ほど)。
+   - まだ: 結果が JQaRA の正解の文章かどうかの印(`jqara_questions.lance` の `relevant` と照らす)。ハイブリッドの全文検索側の index の中(Query の `index` はベクトル側の index だけを持つので、MatchQuery の step では index の中を出さない)。k が 20 を超えると、各検索の結果が 20 件で切れたまま RRF をとる(`MAX_ADDRS`)。
 
-検討中の候補(まだ TODO にはしていない): タイムトラベル・タグ・ブランチ(`tree/`)、検索のパラメータ(`nprobes`、`refine_factor`、フィルタを検索の前にかけるか後にかけるか)、大きなバイナリ(blob)、キャッシュの効き方、lance の新しい機能(MemWAL、クラスタリング)。LanceDB 側の機能(埋め込み関数、リランカー、ネームスペース)は構造を見るという目的から外れるので画面は作らず、LanceDB と Lance の層の違いを示す図 1 枚にとどめる方針。
+検討中の候補(まだ TODO にはしていない): タイムトラベル・タグ・ブランチ(`tree/`)、検索のパラメータ(`nprobes`、`refine_factor`、フィルタを検索の前にかけるか後にかけるか)、キャッシュの効き方、lance の新しい機能(MemWAL、クラスタリング)。LanceDB 側の機能(埋め込み関数、リランカー、ネームスペース)は構造を見るという目的から外れるので画面は作らず、LanceDB と Lance の層の違いを示す図 1 枚にとどめる方針。
 
 7 は Index Structure、8 は Query のページとして作る(上の各項目の「決めたこと」)。9 は地図の「変更」の見方(2 つの時点の差を朱色で残す)と同じ見せ方を、実行前と実行後の比較に使い、その間を動きでつなぐ形が考えられる。図の約束(直線と直角の線だけ、数値は実データだけ)はそのまま守る。メニューには TODO 7〜13 の入口(Versions、Deletion Files、Row IDs、Index Structure、Query、Optimize、I/O)をグレーの状態で置いてある。Indices(一覧)は実装済み。
 

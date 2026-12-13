@@ -32,6 +32,9 @@ pub struct ColumnSummary {
     /// Page count per compression scheme. A page counts once per scheme it uses.
     pub compression: BTreeMap<String, usize>,
     pub has_repdef: bool,
+    /// True for a blob v2 column: the pages hold descriptors, the values are
+    /// stored elsewhere (see [`crate::blobs`]).
+    pub blob_v2: bool,
     pub raw_bytes: u64,
     pub disk_bytes: u64,
     pub ratio: Option<f64>,
@@ -45,6 +48,8 @@ pub struct ColumnDetail {
     pub column: String,
     pub data_type: String,
     pub files: Vec<ColumnFile>,
+    /// Where the values are stored, for a blob v2 column.
+    pub blob: Option<crate::blobs::BlobColumn>,
 }
 
 #[derive(Debug, Serialize)]
@@ -99,6 +104,7 @@ pub async fn dataset_columns(root: &Path, version: Option<u64>) -> Result<Datase
                     structures: BTreeMap::new(),
                     compression: BTreeMap::new(),
                     has_repdef: false,
+                    blob_v2: false,
                     raw_bytes: 0,
                     disk_bytes: 0,
                     ratio: None,
@@ -130,6 +136,7 @@ pub async fn dataset_columns(root: &Path, version: Option<u64>) -> Result<Datase
     let mut columns = Vec::new();
     for field in &ds.schema().fields {
         if let Some(mut c) = by_name.remove(&field.name) {
+            c.blob_v2 = field.is_blob_v2();
             c.ratio = (c.disk_bytes > 0).then(|| c.raw_bytes as f64 / c.disk_bytes as f64);
             columns.push(c);
         }
@@ -173,6 +180,7 @@ pub async fn column_detail(root: &Path, version: Option<u64>, name: &str) -> Res
         column: name.to_string(),
         data_type,
         files: out,
+        blob: crate::blobs::blob_column(root, Some(v), name).await?,
     })
 }
 

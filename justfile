@@ -17,7 +17,7 @@ storage path="./sample_db":
 storage-json path="./sample_db":
     cargo run -q -- storage {{path}} --json
 
-# サンプルの LanceDB を ./sample_db に作る(すでにあれば上書きせずに止まる)
+# サンプルの LanceDB を ./sample_db に作る(あるテーブルは上書きせずに飛ばす)
 sample:
     docker compose run --rm sample
 

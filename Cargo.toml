@@ -15,6 +15,7 @@ lance = "=15.0.0"
 lance-file = "=15.0.0"
 lance-io = "=15.0.0"
 lance-index = "=15.0.0"
+lance-linalg = "=15.0.0"
 lance-core = "=15.0.0"
 lance-encoding = "=15.0.0"
 # Same version as lance-io uses; for object paths.
@@ -23,6 +24,16 @@ object_store = "0.14.2"
 # of a Bitmap index, same versions as lance-index uses.
 fst = "0.4.7"
 roaring = "0.12.0"
+# The IVF model (centroids) is a protobuf in a global buffer; same version as lance-index.
+prost = "0.14.6"
+# Query embeddings: run the model a table names (ONNX) on a query text.
+# ONNX Runtime is loaded at run time from ORT_DYLIB_PATH (the Nix shell sets it,
+# to onnxruntime 1.32.0), so nothing is downloaded or linked at build time.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-31"] }
+# The model's tokenizer.json; fancy-regex instead of onig keeps it pure Rust.
+tokenizers = { version = "0.22.2", default-features = false, features = ["fancy-regex"] }
+# Model files come from Hugging Face on first use; same version and TLS as lance uses.
+reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls-native-roots"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

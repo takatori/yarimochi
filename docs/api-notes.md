@@ -134,7 +134,39 @@ cargo run -p yarimochi-core --example probe_file -- ./sample_db/demo.lance [frag
 - Bitmap と LabelList の `bitmaps` 列は、`RowAddrTreeMap::serialize_into`(lance-select の `mask.rs`)の形。先頭が fragment の数(u32)、続いて fragment ごとに番号(u32)、バイト数(u32)、roaring bitmap。バイト数 0 は fragment 全体を表す。行数は `roaring::RoaringBitmap::deserialize_from(..).len()` で取る。
 - Inverted の `part_N_tokens.lance` の `_token_fst_bytes` は `fst::Map` のバイト列で、token から token id を引く。`part_N_invert.lance` は token id の順に 1 行ずつ並ぶ。`_posting` と `_impacts` は LargeBinary のリストで、リストの長さが block の数。
 - IVF の auxiliary.idx は partition の順に行が並ぶ。partition の行数は `index_statistics` の `partitions[].size`。`lance:ivf` の値は IVF の情報を持つ global buffer の番号で、index.idx ではそれが centroids(demo では 64 × 128 × f32 = 32,924 B)。PQ の codebook は `storage_metadata` の `codebook_position` の global buffer。
+- IVF の centroids は、`lance:ivf` の global buffer にある protobuf(`lance_index::pb::Ivf`)。`prost::Message::decode` で読み、`IvfModel::try_from` で `FixedSizeListArray` にする。IVF_HNSW_SQ では index.idx の `lance:ivf` の buffer にあり、auxiliary.idx の方は行数だけで centroids を持たない。
+- query の vector と centroids の L2 距離(2 乗)の近い順に、`partitions_searched` 個の partition が探される。demo の `nearest(embedding, row(id = 60000), k = 5, nprobes = 3)` では p62、p46、p14 で、3 つの行数の合計 10,219 が plan の `index_comparisons` 10.22K と一致した。pylance で別に計算した値とも一致した。
+- PQ の `storage_metadata` が `transposed: true` のとき、`__pq_code` は partition ごとに sub-vector の順に並ぶ。sub-vector 0 の code を partition の全行分、次に sub-vector 1 の全行分、と続く。行 i の code j は、partition の先頭の行を o、行数を n、sub-vector の数を m として `o * m + j * n + i` 番目の u8。
+- PQ は centroid を引いた残り(residual)を符号にしている(Fable が pylance で復元して確かめた。引かずに復元すると誤差が大きい)。
+- auxiliary.idx の `_rowid` は bitpacking され、demo の IVF_PQ では 340,032 B ÷ 81,917 行 ≈ 4.2 B / 行。u64 の 8 B ではない。
+- HNSW の上の level の道は、entry point から、その level の `__neighbors` のうち query に近い方へ進めなくなるまで進む計算で、再計算できる。距離は `__sq_code` を `bounds` で戻した値(start + code × (end − start) / 255)で取る。level 0 でたどった node は lance の記録になく、再現できない。
 - IVF_HNSW の index.idx は partition ごとに行が並び、partition の中は level 0 から順。partition ごとの `level_offsets` と `entry_point` は schema metadata の `lance:hnsw`(JSON 文字列の配列)。
 - BTree の page_data は `batch_size`(page_lookup の metadata、既定 4096)行ごとに 1 page。`ids` の上位 32 bit が fragment の番号。
 - MatchQuery の plan の引数には index の名前が出ない(`column=text, query=[compact], tokenized_query=[("compact", 0)]`)。Query のビューは、名前が出ないときは query の段階で読んだ index のファイルから使った index を決める。
+
+## blob v2(15.0.0)
+
+- blob v2 のカラムは file version 2.2 以上が要る。2.1 で書くと `Blob v2 requires file version >= 2.2` で失敗する。pylance では `lance.blob_field(name)` と `lance.blob_array(values)`、Rust では `lance::blob::blob_field` と `BlobArrayBuilder` で書く。
+- `Field::is_blob_v2()` で見分けられる。Arrow の拡張型名は `lance.blob.v2`。閾値はフィールドのメタデータ `lance-encoding:blob-inline-size-threshold` と `lance-encoding:blob-dedicated-size-threshold` で、ないときは 64 KiB と 4 MiB(lance-table-runtime の `blob/thresholds.rs`)。値が inline の閾値以下なら inline、dedicated の閾値以下なら packed、それより大きければ dedicated。
+- data file に入るのは行ごとの記述子 `struct<kind: u8, position: u64, size: u64, blob_id: u32, blob_uri: utf8>` で、full-zip の page 1 つになる。Rust の scan は既定(`BlobHandling::BlobsDescriptions`)でこの記述子を返す。
+- kind は 0 inline、1 packed、2 dedicated、3 external。inline で position と size がどちらも 0 なら長さ 0 の値。inline の position は data file の中の絶対位置で、値は page の前(data の区画の先頭)に並ぶ。
+- packed と dedicated の値は `data/<data file の名前から .lance を除いたもの>/<blob_id のビットを反転した 32 桁の 2 進数>.blob` に入る(lance-core の `utils::blob::blob_path`)。packed は複数の値を 1 ファイルに並べ、position がそのファイルの中の位置。dedicated は 1 ファイルに 1 つの値。blob_id は data file ごとに 1 から振られる。
+- external は `blob_uri` だけを持ち、size は 0 のまま記録される。データセットの外の URI は `allow_external_blob_outside_bases=True` がないと書けない。書くときに URI の先は読まない(`s3://` の存在しない URI でも書けた)。
+- 行を削除しても `.blob` ファイルは書き換えられない。削除した行の値のバイトは残り、どの live な行も指していない区画になる。dedicated の値の行を消すと、そのファイルを指す行がなくなる。
+
+## query の埋め込み(ort 2.0.0-rc.15、tokenizers 0.22.2)
+
+- hotchpotch/bekko-embedding-v1-a8m(MIT)は ModernBERT の構成で、`onnx/model.onnx` の入力は `input_ids` と `attention_mask`(int64)、出力は `last_hidden_state`([batch, tokens, 384])。`1_Pooling/config.json` は mean pooling で、`config_sentence_transformers.json` の `prompts` は query も document も空、類似度は cosine。
+- tokenizer は `<bos>` と `<eos>` を付ける。「日本で一番高い山は？」は 8 トークン。
+- Rust(ort + tokenizers)で mean pooling と L2 正規化をした値は、Python の onnxruntime 1.32.0 と同じ ONNX ファイルで計算した値と、成分ごとに 1e-4 未満で一致した。「日本で一番高い山は？」と「富士山は日本の最高峰で、標高は3776メートルである。」の cosine は 0.5335、「寿司は日本の料理です。」とは 0.2125。
+- `ort` の `load-dynamic` は、`ORT_DYLIB_PATH` がないと `onnxruntime` を探し、見つからないと panic する。yarimochi は `ort::init_from` を自分で呼び、ないときはエラーにする。nixpkgs 25.11 の onnxruntime 1.22.2 ではセッションの作成で SIGTRAP。Microsoft の配布物 1.32.0 と pip の 1.32.0 では動いた。
+- `Session::run` は `&mut self` を取るので、サーバーでは `Mutex` で包んで使い回す。
+- JQaRA test は 166,700 行(1,667 問 × 候補 100 件)で、`passage_row_id` で重複を除くと文章は 144,372 件。M 系の CPU で a8m の埋め込みは、短い文章で約 1,800 件/秒、全体の平均で約 190 件/秒、約 13 分かかった。
+
+## ハイブリッド検索と日本語の全文検索(15.0.0)
+
+- lance の `Scanner` には、ベクトル検索と全文検索を 1 つの plan にまとめる機能はない。`scanner/fts.rs` や `plan.rs` の "hybrid" は、index に入っている fragment と入っていない fragment(flat に検索する分)を合わせることを指す。LanceDB のハイブリッド検索は、2 つの検索を別々に実行して reranker(既定は RRF)でまとめる。
+- INVERTED の `base_tokenizer` には `icu` がある(`lance-tokenizer` の `IcuTokenizer`。`icu_segmenter` の辞書による単語分割で、`compiled_data` なので辞書は組み込み)。日本語を単語に分けられ、pylance でも Rust でも追加の feature なしで使える。`lindera` と `jieba` は `tokenizer-lindera` などの feature が要る。
+- `jqara.lance` の 144,372 件の `text` に `icu` で index を作るのに約 2 秒。「富士山」で 神体山、富士山、大宮・村山口登山道 などが返る。
+- 全文検索の plan は `ProjectionExec → LanceRead → GlobalLimitExec → MatchQuery`。MatchQuery の args は `column=text, query=[...]` で、index の名前は出ない。
 

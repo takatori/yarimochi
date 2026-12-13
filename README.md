@@ -74,21 +74,22 @@ The URL is the place, so every view can be linked. Lance's own terms are used as
 | Columns | All columns with sizes and compression ratios, and the pages of one column drawn for every data file. |
 | Indices | Every index with its type, column, the version it was built on, rows, files, size and coverage. |
 | Index Structure | One index drawn by type (BTree pages, Bitmap keys, IVF partitions and HNSW levels, inverted tokens), and every file of it with its byte layout. |
-| Query | Run a filter, a full-text search or a nearest search once; see the plan as a tree, every file it read with the ranges, and step through the plan node by node. |
+| Query | Run a filter, a full-text search or a nearest search once; see the plan as a tree (root on top, like DataFusion's `EXPLAIN FORMAT tree`), and per step the files it read with the ranges, its time, and what it did inside the index. |
 
-Optimize is designed and on the way. In Query, drawing how the search walked inside an index (pages, partitions, the HNSW graph) is next.
+Optimize is designed and on the way.
 
 ## Quick Start
 
-You need [Nix](https://nixos.org) (with flakes) and, for the sample table, Docker. Rust, `protoc` and `just` come from the flake.
+You need [Nix](https://nixos.org) (with flakes) and, for the sample table, Docker. Rust, `protoc`, `just` and ONNX Runtime (for query embeddings) come from the flake.
 
 ```bash
 direnv allow     # or: nix develop
-just sample      # write a sample LanceDB to ./sample_db (15 versions, 6 indices)
+just sample      # write a sample LanceDB to ./sample_db: demo (15 versions, 6 indices), blobs (blob v2)
+                 # and jqara (Japanese Wikipedia passages with embeddings, from JQaRA)
 just serve       # open http://127.0.0.1:8080
 ```
 
-Point it at your own tables with `just serve /path/to/lancedb`. The first build compiles lance and takes a few minutes. `just` alone lists every recipe.
+Point it at your own tables with `just serve /path/to/lancedb`. In Query, `nearest(vec, text('...'), k = 10)` embeds the text with the model the vector column names in its field metadata (`yarimochi:embedding`, or LanceDB's `embedding_functions` for a sentence-transformers model), fetched from Hugging Face on first use into `~/.cache/yarimochi/models`. `hybrid(vec, text, '...', k = 10)` runs that vector search and a full-text search and fuses them by reciprocal rank (RRF), as LanceDB does. Outside the Nix shell, set `ORT_DYLIB_PATH` to an ONNX Runtime library (1.31 or later). The first build compiles lance and takes a few minutes. `just` alone lists every recipe.
 
 ```bash
 just storage     # what the files of ./sample_db add up to, by kind

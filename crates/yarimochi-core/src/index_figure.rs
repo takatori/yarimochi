@@ -12,7 +12,7 @@ use std::sync::Arc;
 use futures::TryStreamExt;
 use lance::dataset::Dataset;
 use lance::deps::arrow_array::cast::AsArray;
-use lance::deps::arrow_array::types::{Float32Type, UInt32Type, UInt64Type};
+use lance::deps::arrow_array::types::{Float32Type, UInt32Type, UInt64Type, UInt8Type};
 use lance::deps::arrow_array::{Array, ArrayRef, RecordBatch};
 use lance::deps::datafusion::arrow::util::display::{ArrayFormatter, FormatOptions};
 use lance_core::cache::LanceCache;
@@ -130,23 +130,27 @@ pub async fn figure(
 
 // ------------------------------------------------------------------ reading
 
-async fn read(
-    store: Arc<ObjectStore>,
-    f: &IxFile<'_>,
-    params: ReadBatchParams,
-) -> Result<Vec<RecordBatch>> {
+async fn open(store: Arc<ObjectStore>, f: &IxFile<'_>) -> Result<FileReader> {
     let scheduler = ScanScheduler::new(store, SchedulerConfig::default_for_testing());
     let fs = scheduler
         .open_file(&f.object, &CachedFileSize::new(f.layout.file_size))
         .await?;
-    let reader = FileReader::try_open(
+    Ok(FileReader::try_open(
         fs,
         None,
         Arc::<DecoderPlugins>::default(),
         &LanceCache::no_cache(),
         FileReaderOptions::default(),
     )
-    .await?;
+    .await?)
+}
+
+async fn read(
+    store: Arc<ObjectStore>,
+    f: &IxFile<'_>,
+    params: ReadBatchParams,
+) -> Result<Vec<RecordBatch>> {
+    let reader = open(store, f).await?;
     Ok(reader
         .read_stream(params, 1024, 4, FilterExpression::no_filter())
         .await?
@@ -250,100 +254,408 @@ fn first_json(v: Option<&String>) -> Value {
 
 // ------------------------------------------------------------------ types
 
+/// The HNSW graph of every partition, from `lance:hnsw` of index.idx.
+struct Hnsw {
+    /// Row offsets of each level, per partition, relative to the partition.
+    levels: Vec<Vec<u64>>,
+    entry: Vec<Value>,
+    params: Value,
+    /// First row of each partition's graph in index.idx.
+    base: Vec<u64>,
+}
+
+fn hnsw(ix: &IxFile<'_>) -> Option<Hnsw> {
+    let parts: Vec<Value> = serde_json::from_str::<Vec<String>>(ix.metadata.get("lance:hnsw")?)
+        .ok()?
+        .iter()
+        .filter_map(|s| serde_json::from_str(s).ok())
+        .collect();
+    let levels: Vec<Vec<u64>> = parts
+        .iter()
+        .map(|p| {
+            p["level_offsets"]
+                .as_array()
+                .map(|a| a.iter().filter_map(Value::as_u64).collect())
+                .unwrap_or_default()
+        })
+        .collect();
+    let mut base = vec![0u64];
+    for lo in &levels {
+        base.push(base.last().copied().unwrap_or(0) + lo.last().copied().unwrap_or(0));
+    }
+    Some(Hnsw {
+        entry: parts.iter().map(|p| p["entry_point"].clone()).collect(),
+        params: parts
+            .first()
+            .map(|p| p["params"].clone())
+            .unwrap_or(Value::Null),
+        levels,
+        base,
+    })
+}
+
+/// Each row's neighbor list, for a List<UInt32> column.
+fn neighbor_lists(batches: &[RecordBatch], name: &str) -> Vec<Vec<u32>> {
+    let mut out = Vec::new();
+    for a in column(batches, name) {
+        if let Some(l) = a.as_list_opt::<i32>() {
+            let vals = l.values().as_primitive_opt::<UInt32Type>();
+            for w in l.offsets().windows(2) {
+                let (x, y) = (w[0] as usize, w[1] as usize);
+                out.push(vals.map_or_else(Vec::new, |v| v.values()[x..y].to_vec()));
+            }
+        }
+    }
+    out
+}
+
+/// The codes of a FixedSizeList<UInt8> column, all rows in one run, and the width.
+fn codes(batches: &[RecordBatch], name: &str) -> (usize, Vec<u8>) {
+    let (mut width, mut out) = (0usize, Vec::new());
+    for a in column(batches, name) {
+        let Some(l) = a.as_fixed_size_list_opt() else {
+            continue;
+        };
+        width = l.value_length() as usize;
+        let Some(v) = l.values().as_primitive_opt::<UInt8Type>() else {
+            continue;
+        };
+        if v.len() == l.len() * width {
+            out.extend_from_slice(v.values());
+        } else {
+            for i in 0..l.len() {
+                if let Some(r) = l.value(i).as_primitive_opt::<UInt8Type>() {
+                    out.extend_from_slice(r.values());
+                }
+            }
+        }
+    }
+    (width, out)
+}
+
+/// Start row of each partition, and the total at the end.
+fn starts(sizes: &[u64]) -> Vec<u64> {
+    let mut off = vec![0u64];
+    for s in sizes {
+        off.push(off.last().copied().unwrap_or(0) + s);
+    }
+    off
+}
+
+fn partition_sizes(statistics: &Value) -> Vec<u64> {
+    statistics["indices"][0]["partitions"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|p| p["size"].as_u64()).collect())
+        .unwrap_or_default()
+}
+
+/// The codes of row `i` of a partition that starts at row `o` and has `n` rows.
+/// A transposed partition keeps code 0 of every row, then code 1, and so on.
+fn row_code(flat: &[u8], width: usize, transposed: bool, o: u64, n: u64, i: u64) -> Vec<u8> {
+    (0..width as u64)
+        .filter_map(|j| {
+            let at = if transposed {
+                o * width as u64 + j * n + i
+            } else {
+                (o + i) * width as u64 + j
+            };
+            flat.get(at as usize).copied()
+        })
+        .collect()
+}
+
 async fn ivf(
     store: Arc<ObjectStore>,
     files: &[IxFile<'_>],
     statistics: &Value,
     frags: &[u64],
 ) -> Result<Value> {
-    let st = &statistics["indices"][0];
-    let sizes: Vec<u64> = st["partitions"]
-        .as_array()
-        .map(|a| a.iter().filter_map(|p| p["size"].as_u64()).collect())
-        .unwrap_or_default();
-    let mut out = json!({ "sizes": sizes, "metric": st["metric_type"] });
+    let sizes = partition_sizes(statistics);
+    let off = starts(&sizes);
+    let mut out = json!({ "sizes": sizes, "metric": statistics["indices"][0]["metric_type"] });
 
     if let Some(aux) = file(files, "auxiliary.idx") {
-        out["storage"] = first_json(aux.metadata.get("storage_metadata"));
+        let storage = first_json(aux.metadata.get("storage_metadata"));
+        let transposed = storage["transposed"].as_bool().unwrap_or(false);
+        out["storage"] = storage;
         if aux.layout.num_rows <= MAX_ROWS {
             let b = read(store.clone(), aux, ReadBatchParams::RangeFull).await?;
             let ids = u64s(&b, "_rowid");
             let mut pf = vec![vec![0u64; frags.len()]; sizes.len()];
-            let (mut p, mut left) = (0usize, sizes.first().copied().unwrap_or(0));
-            for id in ids {
-                while left == 0 && p + 1 < sizes.len() {
-                    p += 1;
-                    left = sizes[p];
+            for (p, row) in pf.iter_mut().enumerate() {
+                for id in ids.get(off[p] as usize..off[p + 1] as usize).unwrap_or(&[]) {
+                    if let Some(i) = pos(frags, *id) {
+                        row[i] += 1;
+                    }
                 }
-                if let (Some(row), Some(i)) = (pf.get_mut(p), pos(frags, id)) {
-                    row[i] += 1;
-                }
-                left = left.saturating_sub(1);
             }
             out["pf"] = json!(pf);
+            // The first row of every partition, as it is stored.
+            let code = if aux.layout.columns.iter().any(|c| c.field == "__pq_code") {
+                "__pq_code"
+            } else {
+                "__sq_code"
+            };
+            let (width, flat) = codes(&b, code);
+            let first: Vec<Value> = (0..sizes.len())
+                .map(|p| {
+                    if sizes[p] == 0 {
+                        return Value::Null;
+                    }
+                    let rowid = ids.get(off[p] as usize).copied();
+                    json!({
+                        "row": off[p],
+                        "addr": rowid.map(|r| [r >> 32, r & 0xffff_ffff]),
+                        "code": row_code(&flat, width, transposed, off[p], sizes[p], 0),
+                    })
+                })
+                .collect();
+            out["first"] = json!(first);
         }
     }
 
     if let Some(ix) = file(files, "index.idx") {
-        if let Some(h) = ix.metadata.get("lance:hnsw") {
-            let parts: Vec<Value> = serde_json::from_str::<Vec<String>>(h)
-                .unwrap_or_default()
-                .iter()
-                .filter_map(|s| serde_json::from_str(s).ok())
-                .collect();
-            let levels: Vec<Vec<u64>> = parts
-                .iter()
-                .map(|p| {
-                    p["level_offsets"]
-                        .as_array()
-                        .map(|a| a.iter().filter_map(Value::as_u64).collect())
-                        .unwrap_or_default()
-                })
-                .collect();
-            out["levels"] = json!(levels);
-            out["entry"] = json!(parts
-                .iter()
-                .map(|p| p["entry_point"].clone())
-                .collect::<Vec<_>>());
-            out["params"] = parts
-                .first()
-                .map(|p| p["params"].clone())
-                .unwrap_or(Value::Null);
-            // Partition 0 enlarged: its rows come first in index.idx.
-            if let Some(lo) = levels.first() {
-                let n = lo.last().copied().unwrap_or(0);
-                if n > 0 && n <= MAX_ROWS {
-                    let b = read(store, ix, ReadBatchParams::Range(0..n as usize)).await?;
-                    let vid = u32s(&b, "__vector_id");
-                    let nb = column(&b, "__neighbors");
-                    let mut nbr_len = Vec::new();
-                    for a in &nb {
-                        if let Some(l) = a.as_list_opt::<i32>() {
-                            nbr_len.extend(l.offsets().windows(2).map(|w| (w[1] - w[0]) as u64));
-                        }
-                    }
+        if let Some(h) = hnsw(ix) {
+            out["levels"] = json!(h.levels);
+            out["entry"] = json!(h.entry);
+            out["params"] = h.params.clone();
+            // Every partition's graph, level by level: nodes, mean neighbors, and
+            // the node ids where a level is small.
+            let total = h.base.last().copied().unwrap_or(0);
+            if total > 0 && total <= MAX_ROWS {
+                let b = read(store, ix, ReadBatchParams::Range(0..total as usize)).await?;
+                let vid = u32s(&b, "__vector_id");
+                let nb = neighbor_lists(&b, "__neighbors");
+                let mut graphs = Vec::new();
+                for (p, lo) in h.levels.iter().enumerate() {
                     let mut lv = Vec::new();
                     for k in 0..lo.len().saturating_sub(1) {
-                        let (a, z) = (lo[k] as usize, lo[k + 1] as usize);
+                        let (a, z) = (
+                            (h.base[p] + lo[k]) as usize,
+                            (h.base[p] + lo[k + 1]) as usize,
+                        );
                         if z <= a {
                             continue;
                         }
                         let cnt = z - a;
-                        let avg = nbr_len
-                            .get(a..z)
-                            .map_or(0.0, |s| s.iter().sum::<u64>() as f64 / cnt as f64);
-                        let ids = if cnt <= MAX_LEVEL_IDS {
-                            vid.get(a..z).map(|s| s.to_vec())
-                        } else {
-                            None
-                        };
-                        lv.push(json!({ "level": k, "count": cnt, "nbr": (avg * 10.0).round() / 10.0, "ids": ids }));
+                        let avg = nb.get(a..z).map_or(0.0, |s| {
+                            s.iter().map(Vec::len).sum::<usize>() as f64 / cnt as f64
+                        });
+                        let ids =
+                            (cnt <= MAX_LEVEL_IDS).then(|| vid.get(a..z).map(<[u32]>::to_vec));
+                        lv.push(json!({ "level": k, "count": cnt, "nbr": (avg * 10.0).round() / 10.0, "ids": ids.flatten() }));
                     }
-                    out["p0"] = json!(lv);
+                    graphs.push(lv);
                 }
+                out["graphs"] = json!(graphs);
             }
         }
     }
+    Ok(out)
+}
+
+/// The centroids of an IVF index, from the protobuf in the `lance:ivf` global buffer.
+async fn centroids(
+    store: Arc<ObjectStore>,
+    files: &[IxFile<'_>],
+) -> Result<Option<(usize, Vec<f32>)>> {
+    use lance_index::vector::ivf::storage::IvfModel;
+    use prost::Message;
+    for name in ["index.idx", "auxiliary.idx"] {
+        let Some(f) = file(files, name) else { continue };
+        let Some(at) = f
+            .metadata
+            .get("lance:ivf")
+            .and_then(|v| v.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        let reader = open(store.clone(), f).await?;
+        let bytes = reader.read_global_buffer(at).await?;
+        let Ok(pb) = lance_index::pb::Ivf::decode(bytes) else {
+            continue;
+        };
+        let Ok(model) = IvfModel::try_from(pb) else {
+            continue;
+        };
+        if let Some(c) = model.centroids {
+            let dim = c.value_length() as usize;
+            if let Some(v) = c.values().as_primitive_opt::<Float32Type>() {
+                return Ok(Some((dim, v.values().to_vec())));
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// Distance as lance computes it for the metric: squared L2, 1 − cosine, 1 − dot.
+fn distance(metric: &str, a: &[f32], b: &[f32]) -> f32 {
+    match metric {
+        "cosine" => {
+            let (mut d, mut na, mut nb) = (0f32, 0f32, 0f32);
+            for (x, y) in a.iter().zip(b) {
+                d += x * y;
+                na += x * x;
+                nb += y * y;
+            }
+            1.0 - d / (na.sqrt() * nb.sqrt()).max(f32::MIN_POSITIVE)
+        }
+        "dot" => 1.0 - a.iter().zip(b).map(|(x, y)| x * y).sum::<f32>(),
+        _ => a.iter().zip(b).map(|(x, y)| (x - y) * (x - y)).sum(),
+    }
+}
+
+/// For a nearest search: how far the query vector is from each centroid, which
+/// partition each result row is stored in, and, for HNSW, the way down each
+/// searched partition's graph worked out again from the stored graph and codes.
+/// `probes` is how many partitions lance searched.
+pub async fn ivf_query(
+    store: Arc<ObjectStore>,
+    files: &[IxFile<'_>],
+    statistics: &Value,
+    query: &[f32],
+    addrs: &[(u64, u64)],
+    probes: usize,
+) -> Result<Value> {
+    let sizes = partition_sizes(statistics);
+    let off = starts(&sizes);
+    let metric = statistics["indices"][0]["metric_type"]
+        .as_str()
+        .unwrap_or("l2")
+        .to_lowercase();
+    let mut out = json!({ "metric": metric });
+    let Some((dim, cents)) = centroids(store.clone(), files).await? else {
+        return Ok(out);
+    };
+    if dim != query.len() || dim == 0 {
+        return Ok(out);
+    }
+    let dist: Vec<f32> = cents
+        .chunks(dim)
+        .map(|c| distance(&metric, query, c))
+        .collect();
+    let mut order: Vec<usize> = (0..dist.len()).collect();
+    order.sort_by(|&a, &b| dist[a].total_cmp(&dist[b]));
+    out["dist"] = json!(dist);
+    out["order"] = json!(order);
+
+    let Some(aux) = file(files, "auxiliary.idx") else {
+        return Ok(out);
+    };
+    if aux.layout.num_rows > MAX_ROWS {
+        return Ok(out);
+    }
+    let b = read(store.clone(), aux, ReadBatchParams::RangeFull).await?;
+    let ids = u64s(&b, "_rowid");
+    let at: HashMap<u64, usize> = ids.iter().enumerate().map(|(i, &r)| (r, i)).collect();
+    let part_of = |row: usize| off.partition_point(|&o| o <= row as u64).checked_sub(1);
+    out["res"] = json!(addrs
+        .iter()
+        .map(|&(f, o)| at.get(&((f << 32) | o)).and_then(|&r| part_of(r)))
+        .collect::<Vec<_>>());
+
+    // HNSW: walk down the upper levels of each searched partition again.
+    let (Some(ix), Some(bounds)) = (
+        file(files, "index.idx"),
+        first_json(aux.metadata.get("storage_metadata"))
+            .get("bounds")
+            .cloned(),
+    ) else {
+        return Ok(out);
+    };
+    let Some(h) = hnsw(ix) else { return Ok(out) };
+    let (lo_b, hi_b) = (
+        bounds["start"].as_f64().unwrap_or(0.0) as f32,
+        bounds["end"].as_f64().unwrap_or(0.0) as f32,
+    );
+    let (width, flat) = codes(&b, "__sq_code");
+    if width != dim {
+        return Ok(out);
+    }
+    let step = (hi_b - lo_b) / 255.0;
+    let mut paths = serde_json::Map::new();
+    for &p in order.iter().take(probes) {
+        let (Some(lo), Some(&gb), Some(entry)) = (
+            h.levels.get(p),
+            h.base.get(p),
+            h.entry.get(p).and_then(Value::as_u64),
+        ) else {
+            continue;
+        };
+        let n = lo.last().copied().unwrap_or(0);
+        if n == 0 || sizes.get(p).copied().unwrap_or(0) == 0 {
+            continue;
+        }
+        let g = read(
+            store.clone(),
+            ix,
+            ReadBatchParams::Range(gb as usize..(gb + n) as usize),
+        )
+        .await?;
+        let vid = u32s(&g, "__vector_id");
+        let nb = neighbor_lists(&g, "__neighbors");
+        let d = |v: u32| -> f32 {
+            let a = ((off[p] + v as u64) as usize) * dim;
+            flat.get(a..a + dim).map_or(f32::MAX, |c| {
+                c.iter()
+                    .zip(query)
+                    .map(|(&c, q)| {
+                        let x = lo_b + c as f32 * step - q;
+                        x * x
+                    })
+                    .sum()
+            })
+        };
+        let top = (1..lo.len())
+            .rev()
+            .find(|&k| lo[k] > lo[k - 1])
+            .map_or(0, |k| k - 1);
+        let mut cur = entry as u32;
+        let mut upper = Vec::new();
+        for k in (1..=top).rev() {
+            let (a, z) = (lo[k] as usize, lo[k + 1] as usize);
+            let next: HashMap<u32, &Vec<u32>> = (a..z)
+                .filter_map(|r| Some((*vid.get(r)?, nb.get(r)?)))
+                .collect();
+            let (mut hops, mut ds, mut cmp) = (vec![cur], vec![d(cur)], 1usize);
+            loop {
+                let here = *ds.last().unwrap_or(&f32::MAX);
+                let cand = next.get(&cur).map_or(&[][..], |v| v.as_slice());
+                cmp += cand.len();
+                let best = cand
+                    .iter()
+                    .map(|&v| (d(v), v))
+                    .min_by(|x, y| x.0.total_cmp(&y.0));
+                match best {
+                    Some((dv, v)) if dv < here => {
+                        cur = v;
+                        hops.push(v);
+                        ds.push(dv);
+                    }
+                    _ => break,
+                }
+            }
+            upper.push(json!({ "level": k, "nodes": z - a, "hops": hops, "d": ds, "cmp": cmp }));
+        }
+        // The closest node of the partition by the same codes, for where level 0 ends.
+        let best = (0..sizes[p] as u32)
+            .map(|v| (d(v), v))
+            .min_by(|x, y| x.0.total_cmp(&y.0));
+        paths.insert(
+            p.to_string(),
+            json!({
+                "upper": upper,
+                "l0_enter": cur,
+                "l0_d": d(cur),
+                "nodes": n,
+                "best": best.map(|(dv, v)| {
+                    let r = ids.get((off[p] + v as u64) as usize).copied().unwrap_or(0);
+                    json!({ "node": v, "d": dv, "addr": [r >> 32, r & 0xffff_ffff] })
+                }),
+            }),
+        );
+    }
+    out["paths"] = Value::Object(paths);
     Ok(out)
 }
 
@@ -532,4 +844,28 @@ async fn inverted(store: Arc<ObjectStore>, files: &[IxFile<'_>], frags: &[u64]) 
         "parts": parts, "tokens": tokens, "ntokens": ntok, "fst_bytes": fst_bytes,
         "runs": if runs.len() <= 400 { Some(runs) } else { None }, "docs": docs,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn row_code_reads_transposed_and_row_wise_partitions() {
+        // Partition of 3 rows with 2 codes each, starting at row 0.
+        let transposed = [10, 11, 12, 20, 21, 22];
+        assert_eq!(row_code(&transposed, 2, true, 0, 3, 1), vec![11, 21]);
+        let row_wise = [10, 20, 11, 21, 12, 22];
+        assert_eq!(row_code(&row_wise, 2, false, 0, 3, 1), vec![11, 21]);
+        // A later partition: rows 3..5 of a transposed file.
+        let two = [0, 0, 0, 0, 0, 0, 30, 31, 40, 41];
+        assert_eq!(row_code(&two, 2, true, 3, 2, 0), vec![30, 40]);
+    }
+
+    #[test]
+    fn distance_follows_the_metric() {
+        assert_eq!(distance("l2", &[0.0, 0.0], &[3.0, 4.0]), 25.0);
+        assert_eq!(distance("dot", &[1.0, 0.0], &[0.5, 0.0]), 0.5);
+        assert!(distance("cosine", &[1.0, 0.0], &[2.0, 0.0]).abs() < 1e-6);
+    }
 }

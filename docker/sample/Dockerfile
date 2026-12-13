@@ -11,10 +11,12 @@ RUN pip install --no-cache-dir \
         lancedb==0.42.1 \
         pylance==15.0.0 \
         pyarrow==26.0.1 \
-        numpy==2.5.5
+        numpy==2.5.5 \
+        onnxruntime==1.32.0 \
+        tokenizers==0.23.3
 
 WORKDIR /app
-COPY make_sample.py .
+COPY make_sample.py jqara.py .
 
 ENTRYPOINT ["python", "make_sample.py"]
 CMD ["/out"]

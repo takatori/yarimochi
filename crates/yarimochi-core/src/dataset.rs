@@ -221,6 +221,12 @@ async fn referenced_files(ds: &Dataset, scan: &StorageReport) -> Result<BTreeMap
                 format!("data/{}", file.path),
                 Role::Data { fragment: frag.id },
             );
+            // Blob v2 sidecar files sit in a directory named after the data file.
+            let key = file.path.strip_suffix(".lance").unwrap_or(&file.path);
+            let prefix = format!("data/{key}/");
+            for f in scan.files.iter().filter(|f| f.path.starts_with(&prefix)) {
+                out.insert(f.path.clone(), Role::Data { fragment: frag.id });
+            }
         }
         if let Some(del) = &frag.deletion_file {
             out.insert(

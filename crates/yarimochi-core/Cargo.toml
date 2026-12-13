@@ -19,7 +19,15 @@ object_store.workspace = true
 lance-index.workspace = true
 fst.workspace = true
 roaring.workspace = true
+prost.workspace = true
+ort.workspace = true
+tokenizers.workspace = true
+reqwest.workspace = true
 tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 futures.workspace = true
+
+[dev-dependencies]
+# Only for the tests: the metric of a test vector index.
+lance-linalg.workspace = true

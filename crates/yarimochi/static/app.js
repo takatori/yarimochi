@@ -1104,7 +1104,7 @@ async function columnList(ds, params) {
       ${rows.map((c) => `<tr class="click" onclick="location.hash='${to('col', c.column)}'">
           <td class="mono">${esc(c.column)}</td><td class="mono muted" style="font-size:12px">${esc(c.data_type)}</td>
           <td class="num">${int(c.files)}</td><td class="num">${int(c.pages)}</td>
-          <td>${mixLabel(c)}</td>
+          <td>${c.blob_v2 ? '<span class="pill acc" data-tip="値は page の外に置かれ、page には記述子だけが入る">blob v2</span>' : ''}${mixLabel(c)}</td>
           <td class="num">${bytes(c.raw_bytes)}</td><td class="num">${bytes(c.disk_bytes)}</td>
           <td class="num">${c.ratio == null ? '<span class="muted">∞</span>' : `${c.ratio.toFixed(2)}×`}</td>
           <td><div style="height:8px;background:var(--data);width:${c.ratio == null ? 100 : Math.min(100, (100 * Math.log1p(c.ratio)) / Math.log1p(maxRatio))}%"></div></td></tr>`).join('')}
@@ -1112,6 +1112,141 @@ async function columnList(ds, params) {
   </section>
   ${raw(S)}`;
   return { html, trail: [['Columns', to('col')]] };
+}
+
+// ---------------------------------------------------------------- blob v2
+// Where the values of a blob v2 column live. 01: the size of each value on a log
+// axis, cut by the two thresholds that pick its place. 02: per fragment, the
+// descriptors in the data file and the files that hold the bytes, on one byte
+// scale. A row's descriptor and its bytes share data-r and light up together.
+const BLOB_KIND = {
+  inline: ['I', 'data file の中、page の外に置いた値'],
+  packed: ['P', '複数の値をまとめた共有の .blob ファイルにある値'],
+  dedicated: ['D', '1 つの値だけを入れた専用の .blob ファイルにある値'],
+  external: ['E', 'lance の外にあるファイル。記述子は URI だけを持つ'],
+  empty: ['0', '長さ 0 の値'],
+  null: ['∅', 'null'],
+};
+function blobFig(B) {
+  const X0 = 190, X1 = 1010, W = 1040;
+  const rid = (f, r) => `${f.fragment}:${r.offset}`;
+  const rows = B.files.flatMap((f) => f.rows.map((r) => ({ f, r })));
+  const sized = rows.filter(({ r }) => r.size > 0 && r.kind !== 'external');
+  let o = '', y = 18;
+
+  // 01 size: log2 axis from a power of two below the smallest value to one above
+  // the largest, always including both thresholds.
+  const sizes = sized.map(({ r }) => r.size).concat([B.inline_threshold, B.dedicated_threshold]);
+  const lo = 2 ** Math.floor(Math.log2(Math.max(1, Math.min(...sizes)))), hi = 2 ** Math.ceil(Math.log2(Math.max(...sizes) * 1.5));
+  const lx = (n) => X0 + ((Math.log2(n) - Math.log2(lo)) / (Math.log2(hi) - Math.log2(lo))) * (X1 - X0);
+  o += `<text class="b" x="0" y="${y}">01 size</text><text class="m jp" x="0" y="${y + 16}">サイズで置き場所が決まる</text>`;
+  const ti = lx(B.inline_threshold), td = lx(B.dedicated_threshold);
+  const def = (set) => (set ? '' : ' · 既定');
+  o += `<text x="${(X0 + ti) / 2}" y="${y}" text-anchor="middle">inline</text>`
+    + `<text x="${(ti + td) / 2}" y="${y}" text-anchor="middle">packed</text>`
+    + `<text x="${(td + X1) / 2}" y="${y}" text-anchor="middle">dedicated</text>`;
+  const fy = y + 12, lanes = B.files.length, lh = 14, ay = fy + lanes * lh + 6;
+  B.files.forEach((f, i) => { o += `<text class="m" x="${X0 - 8}" y="${fy + i * lh + 10}" text-anchor="end">#${f.fragment}</text>`; });
+  o += `<line class="ln ax" x1="${X0}" y1="${ay}" x2="${X1}" y2="${ay}"/>`;
+  for (let t = lo; t <= hi; t *= 4) o += `<line class="ln ax" x1="${lx(t)}" y1="${ay}" x2="${lx(t)}" y2="${ay + 4}"/><text class="m x9" x="${lx(t)}" y="${ay + 15}" text-anchor="middle">${bytes(t)}</text>`;
+  for (const [x, n, set] of [[ti, B.inline_threshold, B.inline_set], [td, B.dedicated_threshold, B.dedicated_set]]) {
+    o += `<line class="lni" x1="${x}" y1="${y + 4}" x2="${x}" y2="${ay}"/><text class="s" x="${x + 4}" y="${ay + 28}">${bytes(n)}${def(set)}</text>`;
+  }
+  for (const { f, r } of sized) {
+    const i = B.files.indexOf(f);
+    o += `<rect class="da" data-r="${rid(f, r)}" data-tip="#${f.fragment} row ${r.offset} · ${r.kind} · ${int(r.size)} B" x="${lx(r.size) - 2}" y="${fy + i * lh + 2}" width="4" height="${lh - 4}"/>`;
+  }
+  const off = B.kinds.filter((k) => ['external', 'empty', 'null'].includes(k.kind) && k.rows);
+  if (off.length) o += `<text class="m" x="${X1}" y="${ay + 44}" text-anchor="end">軸の外: ${off.map((k) => `${k.kind} ${k.rows}`).join(' · ')}</text>`;
+  y = ay + 70;
+
+  // 02 files: one byte scale for every file of every fragment.
+  const maxB = Math.max(1, ...B.files.flatMap((f) => [f.bytes ?? 0, ...f.sidecars.map((s) => s.bytes ?? s.used_bytes)]));
+  // Leave room right of the longest bar for its size label.
+  const sx = (n) => (n * (X1 - 64 - X0)) / maxB;
+  const name = (p) => p.split('/').pop().replace(/^([01]{4})[01]{24}([01]{4})\.blob$/, '$1…$2.blob').replace(/^(\w{8})\w{10,}(\w{6}\.lance)$/, '$1…$2');
+  o += `<text class="b" x="0" y="${y}">02 files</text><text class="m jp" x="0" y="${y + 16}">fragment ごとの data file と .blob</text>`;
+  o += `<text class="m" x="${X1}" y="${y}" text-anchor="end">横幅はバイト数 · 全ファイル共通の目盛り</text>`;
+  y += 32;
+  const bar = 16, gap = 8;
+  for (const f of B.files) {
+    o += `<line class="ln ax" x1="0" y1="${y - 8}" x2="${X1}" y2="${y - 8}"/>`;
+    o += `<text class="b" x="0" y="${y + 8}">#${f.fragment}</text><text class="m" x="40" y="${y + 8}">${int(f.live_rows)} rows</text>`;
+    // Descriptors: one cell per row offset, deleted rows included, up to the listed rows.
+    const last = f.rows.length ? f.rows[f.rows.length - 1].offset + 1 : 0;
+    const n = f.more_rows ? last : Math.max(last, f.physical_rows ?? 0);
+    const cw = Math.min(26, (X1 - X0) / Math.max(1, n));
+    const byOff = new Map(f.rows.map((r) => [r.offset, r]));
+    o += `<text x="${X0 - 8}" y="${y + 12}" text-anchor="end">descriptors</text>`;
+    for (let i = 0; i < n; i++) {
+      const x = X0 + i * cw, r = byOff.get(i);
+      if (!r) {
+        o += `<rect class="de" fill-opacity=".32" data-tip="row ${i} · deleted · 記述子は data file に残るが、scan では読まれない" x="${x}" y="${y}" width="${cw - 1}" height="${bar}"/>`
+          + (cw >= 12 ? `<text class="x9 dlk" x="${x + cw / 2 - 0.5}" y="${y + 11.5}" text-anchor="middle">×</text>` : '');
+        continue;
+      }
+      const k = BLOB_KIND[r.kind] ?? ['?', r.kind];
+      const cls = r.kind === 'null' || r.kind === 'empty' ? 'mt' : r.kind === 'external' ? 'sk' : 'da2';
+      o += `<g data-r="${rid(f, r)}" data-tip="row ${r.offset} · ${r.kind} · ${k[1]}${r.size ? ` · ${int(r.size)} B` : ''}${r.kind === 'packed' || r.kind === 'dedicated' ? ` · blob_id ${r.blob_id} · position ${int(r.position)}` : ''}${r.kind === 'inline' ? ` · position ${int(r.position)}` : ''}${r.uri ? ` · ${r.uri}` : ''}">`
+        + `<rect class="${cls} bxd" x="${x}" y="${y}" width="${cw - 1}" height="${bar}"/>`
+        + (cw >= 12 ? `<text class="x9" x="${x + cw / 2 - 0.5}" y="${y + 11.5}" text-anchor="middle">${k[0]}</text>` : '')
+        + '</g>';
+    }
+    if (f.more_rows) o += `<text class="m" x="${X0 + n * cw + 6}" y="${y + 12}">+${int(f.more_rows)} rows</text>`;
+    y += bar + gap + 4;
+    // The data file: inline values at the front, then pages and metadata.
+    const fileRow = (label, sub, total, body, tipText) => {
+      o += `<text x="${X0 - 8}" y="${y + 12}" text-anchor="end">${esc(label)}</text>`;
+      if (sub) o += `<text class="m x9" x="${X0 - 8}" y="${y + 24}" text-anchor="end">${sub}</text>`;
+      o += `<rect class="file" data-tip="${esc(tipText)}" x="${X0}" y="${y}" width="${Math.max(2, sx(total))}" height="${bar}"/>${body}`;
+      o += `<text class="m" x="${X0 + Math.max(2, sx(total)) + 6}" y="${y + 12}">${bytes(total)}</text>`;
+      y += bar + gap + (sub ? 6 : 0);
+    };
+    const seg = (r, cls = 'da') => `<rect class="${cls}" data-r="${rid(f, r)}" data-tip="row ${r.offset} · ${r.kind} · ${int(r.size)} B · position ${int(r.position)}" x="${X0 + sx(r.position)}" y="${y}" width="${Math.max(1, sx(r.size))}" height="${bar}"/>`;
+    const inl = f.rows.filter((r) => r.kind === 'inline');
+    fileRow(name(f.path), 'data file', f.bytes ?? 0, inl.map((r) => seg(r)).join(''),
+      `${f.path} · ${int(f.bytes)} B${f.inline ? ` · inline ${int(f.inline.rows)} 個 ${int(f.inline.bytes)} B (${int(f.inline.start)}..${int(f.inline.end)})` : ''} · 残りは page とメタデータ`);
+    for (const s of f.sidecars) {
+      const mine = f.rows.filter((r) => (r.kind === 'packed' || r.kind === 'dedicated') && r.blob_id === s.blob_id);
+      const total = s.bytes ?? s.used_bytes;
+      // Bytes no live row points at, between and after the values.
+      const holes = [];
+      let at = 0;
+      for (const r of mine.slice().sort((a, b) => a.position - b.position)) { if (r.position > at) holes.push([at, r.position - at]); at = Math.max(at, r.position + r.size); }
+      if (total > at && !f.more_rows) holes.push([at, total - at]);
+      const hole = ([p, n]) => `<rect class="mt" data-tip="live な行が指していない ${int(n)} B · 削除した行の値が残っていることが多い" x="${X0 + sx(p)}" y="${y}" width="${Math.max(1, sx(n))}" height="${bar}"/>`;
+      fileRow(name(s.path), `${s.kind} · blob_id ${s.blob_id}`, total, holes.map(hole).join('') + mine.map((r) => seg(r)).join(''),
+        `${s.path} · ${int(s.bytes)} B · ${s.kind} · live な行 ${int(s.rows)} 個 · 使われている ${int(s.used_bytes)} B${s.bytes == null ? ' · ファイルが見つからない' : ''}`);
+    }
+    // External values: lance holds only the URI, so the size is unknown (dashed).
+    for (const r of f.rows.filter((r) => r.kind === 'external')) {
+      o += `<text x="${X0 - 8}" y="${y + 12}" text-anchor="end">external</text>`;
+      o += `<rect class="sk" data-r="${rid(f, r)}" data-tip="row ${r.offset} · ${r.uri ?? ''} · lance の外にあり、サイズは記録されていない" x="${X0}" y="${y}" width="${X1 - X0}" height="${bar}"/>`;
+      o += `<text class="m" x="${X0 + 8}" y="${y + 12}">row ${r.offset} → ${esc(r.uri ?? '')}</text>`;
+      y += bar + gap;
+    }
+    y += 14;
+  }
+  return `<svg class="fig blobfig" viewBox="0 0 ${W} ${y}" role="img" aria-label="blob v2 の値の置き場所">${o}</svg>`;
+}
+const blobSection = (B) => `
+  <section class="card">
+    <div class="row" style="justify-content:space-between">
+      <h2>blob v2 の値の置き場所${tip('このカラムの page に入っているのは、行ごとの記述子(kind、position、size、blob_id、blob_uri)だけです。値のバイトは、書き込んだときのサイズで 4 か所に振り分けられます。inline の閾値以下は data file の中(page の外)、dedicated の閾値以下は複数の値をまとめた .blob ファイル、それより大きい値は専用の .blob ファイルです。external は lance の外のファイルで、URI だけを持ちます。.blob ファイルは data/<data file の名前>/ に置かれます。削除した行の値は .blob ファイルに残り、灰色で描きます。記述子やバイトの区画にポインタを載せると、同じ行の部分が白い枠になります。')}</h2>
+      <span class="row" style="gap:6px">${B.kinds.filter((k) => k.rows).map((k) => `<span class="mchip" data-tip="${esc(BLOB_KIND[k.kind]?.[1] ?? '')}">${k.kind}<i>${int(k.rows)} rows${k.bytes ? ` · ${bytes(k.bytes)}` : ''}</i></span>`).join('')}</span>
+    </div>
+    <div class="mapwrap" style="margin-top:10px">${blobFig(B)}</div>
+  </section>`;
+// Lights up every part of the row under the pointer.
+function bindBlobHover() {
+  const svg = document.querySelector('svg.blobfig');
+  if (!svg) return;
+  svg.addEventListener('mouseover', (e) => {
+    svg.querySelectorAll('.hl').forEach((el) => el.classList.remove('hl'));
+    const r = e.target.closest('[data-r]')?.dataset.r;
+    if (r) svg.querySelectorAll(`[data-r="${r}"], [data-r="${r}"] rect`).forEach((el) => el.classList.add('hl'));
+  });
+  svg.addEventListener('mouseleave', () => svg.querySelectorAll('.hl').forEach((el) => el.classList.remove('hl')));
 }
 
 async function columnView(ds, params, name) {
@@ -1143,6 +1278,7 @@ async function columnView(ds, params, name) {
   <div class="row" style="gap:0" role="group" aria-label="カラムを選ぶ">
     ${S.columns.map((c) => `<a class="pk${c.column === name ? ' on' : ''}" href="${to('col', c.column)}">${esc(c.column)}</a>`).join('')}
   </div>
+  ${D.blob ? blobSection(D.blob) : ''}
   <section class="card">
     <div class="row" style="justify-content:space-between">
       <h2>${esc(name)} <span class="lbl" style="margin-left:8px">${esc(D.data_type)}</span>${tip('data file ごとに、このカラムの page を並べています。図は箱の入れ子で、いちばん外側が page の buffer です。先頭の chunk(または row)だけを開いて、rep・def・values がどの方式で入っているかを描いています。同じ構造の page も省かずに描きます。')}</h2>
@@ -1164,6 +1300,7 @@ async function columnView(ds, params, name) {
     html,
     trail: [['Columns', to('col')], [name, to('col', name)]],
     after: () => {
+      bindBlobHover();
       if (focus != null) document.getElementById(`frag-${focus}`)?.scrollIntoView({ block: 'start' });
       // The strip scrolls inside the page; a plain #anchor would replace the route.
       document.querySelectorAll('.vcell').forEach((a) => a.addEventListener('click', (e) => {
